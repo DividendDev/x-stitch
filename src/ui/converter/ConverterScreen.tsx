@@ -41,6 +41,7 @@ import {
   type SourceImage,
 } from './image';
 import { KeyPanel } from './KeyPanel';
+import { EstimateCard } from './EstimateCard';
 import { InfoTip } from '../components/InfoTip';
 import { QualityCard } from '../components/QualityCard';
 import { checkQuality } from '../../core/pattern/quality';
@@ -192,6 +193,10 @@ export function ConverterScreen() {
     // cropPx is rebuilt each render; its size is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [chart, cropPx?.w, cropPx?.h],
+  );
+  const estimateInput = useMemo(
+    () => (chart ? { ...chart, fabricCount: fabric } : null),
+    [chart, fabric],
   );
   const model = useMemo(
     () => (chart ? { ...chart, fabric: fabricColour.rgb } : null),
@@ -669,6 +674,7 @@ export function ConverterScreen() {
             {chart && (
               <>
                 {quality && <QualityCard report={quality} />}
+                {estimateInput && <EstimateCard chart={estimateInput} />}
                 <div className="panel-head">
                   <span className="field-label">
                     Threads

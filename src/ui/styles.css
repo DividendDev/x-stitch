@@ -1821,3 +1821,76 @@ button:disabled {
 .infotip-bubble.hover {
   pointer-events: none;
 }
+
+/* Cost and time estimate */
+.estimate {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.estimate-head {
+  position: relative;
+}
+
+.estimate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin-top: 6px;
+}
+
+.estimate-grid > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.estimate-value {
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.estimate-grid .muted {
+  font-size: 0.8rem;
+}
+
+.estimate-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+
+.estimate-inputs label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.estimate-money {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.estimate-inputs input,
+.estimate-inputs select {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.estimate-inputs input {
+  width: 5em;
+}

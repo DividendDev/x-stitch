@@ -27,6 +27,12 @@ export interface ThreadNeed {
   buy: number;
 }
 
+/** The parts of a pattern that thread usage depends on. */
+export type ThreadInput = Pick<
+  Pattern,
+  'palette' | 'cells' | 'fabricCount' | 'partials' | 'backstitches' | 'knots'
+>;
+
 /** A part stitch uses about half the thread of a full cross. */
 const PART_STITCH = 0.5;
 /** Thread per French knot, in cm of single strand (wraps, travel and tails). */
@@ -40,7 +46,7 @@ const BACK_TRAVEL = 2.4;
  * and knots.
  */
 export function threadUsage(
-  pattern: Pattern,
+  pattern: ThreadInput,
 ): Map<string, { thread: ThreadRef; name: string; rgb: RGBTuple; skeins: number }> {
   const { palette, fabricCount } = pattern;
   const out = new Map<string, { thread: ThreadRef; name: string; rgb: RGBTuple; skeins: number }>();
@@ -76,7 +82,10 @@ export function threadUsage(
 }
 
 /** What to buy for a pattern given the stash (skeins owned per thread key). */
-export function shoppingList(pattern: Pattern, stash: ReadonlyMap<string, number>): ThreadNeed[] {
+export function shoppingList(
+  pattern: ThreadInput,
+  stash: ReadonlyMap<string, number>,
+): ThreadNeed[] {
   return [...threadUsage(pattern)].map(([key, u]) => {
     const need = Math.max(1, Math.ceil(u.skeins - 1e-9));
     const have = stash.get(key) ?? 0;
