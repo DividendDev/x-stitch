@@ -1,18 +1,39 @@
 import { db } from './db';
-import { emptyProgress, type Pattern, type Progress } from '../core/pattern/model';
+import {
+  emptyProgress,
+  normalizeProgress,
+  progressFits,
+  type Pattern,
+  type Progress,
+} from '../core/pattern/model';
+import type { Content } from '../core/backup/merge';
+import { tombKey } from '../core/backup/merge';
+import type { ProgressPhoto } from '../core/pattern/model';
 
 export function newId(): string {
   return crypto.randomUUID();
 }
 
+/** Notifies listeners (e.g. sync) that local data changed. */
+const listeners = new Set<() => void>();
+export function onLocalChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+export function localChanged() {
+  for (const fn of listeners) fn();
+}
+
 export async function savePattern(pattern: Pattern): Promise<void> {
-  await db.transaction('rw', db.patterns, db.progress, async () => {
+  await db.transaction('rw', db.patterns, db.progress, db.deleted, async () => {
     await db.patterns.put(pattern);
+    await db.deleted.delete(tombKey.pattern(pattern.id));
     const existing = await db.progress.get(pattern.id);
-    if (!existing || existing.done.length !== pattern.width * pattern.height) {
+    if (!existing || !progressFits(existing, pattern)) {
       await db.progress.put(emptyProgress(pattern));
     }
   });
+  localChanged();
 }
 
 export function getPattern(id: string): Promise<Pattern | undefined> {
@@ -21,11 +42,13 @@ export function getPattern(id: string): Promise<Pattern | undefined> {
 
 export async function getProgress(pattern: Pattern): Promise<Progress> {
   const p = await db.progress.get(pattern.id);
-  return p && p.done.length === pattern.width * pattern.height ? p : emptyProgress(pattern);
+  return p && progressFits(p, pattern) ? normalizeProgress(p, pattern) : emptyProgress(pattern);
 }
 
-export function saveProgress(progress: Progress): Promise<unknown> {
-  return db.progress.put(progress);
+export async function saveProgress(progress: Progress): Promise<unknown> {
+  const r = await db.progress.put(progress);
+  localChanged();
+  return r;
 }
 
 export async function listPatterns(): Promise<{ pattern: Pattern; progress?: Progress }[]> {
@@ -37,11 +60,23 @@ export async function listPatterns(): Promise<{ pattern: Pattern; progress?: Pro
   return patterns.map((pattern) => ({ pattern, progress: byId.get(pattern.id) }));
 }
 
-export async function deletePattern(id: string): Promise<void> {
-  await db.transaction('rw', db.patterns, db.progress, async () => {
-    await db.patterns.delete(id);
-    await db.progress.delete(id);
-  });
+export async function deletePattern(id: string, now = Date.now()): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.patterns, db.progress, db.history, db.photos, db.deleted],
+    async () => {
+      const photos = await db.photos.where('patternId').equals(id).primaryKeys();
+      await db.patterns.delete(id);
+      await db.progress.delete(id);
+      await db.history.delete(id);
+      await db.photos.bulkDelete(photos);
+      await db.deleted.bulkPut([
+        { key: tombKey.pattern(id), deletedAt: now },
+        ...photos.map((p) => ({ key: tombKey.photo(p), deletedAt: now })),
+      ]);
+    },
+  );
+  localChanged();
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
@@ -51,4 +86,17 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 
 export function setSetting(key: string, value: unknown): Promise<unknown> {
   return db.settings.put({ key, value });
+}
+
+/** Everything that backs up and syncs, as stored on this device. */
+export async function loadContent(): Promise<Content<ProgressPhoto>> {
+  const [patterns, progress, threadCharts, stash, photos, deleted] = await Promise.all([
+    db.patterns.toArray(),
+    db.progress.toArray(),
+    db.threadCharts.toArray(),
+    db.stash.toArray(),
+    db.photos.toArray(),
+    db.deleted.toArray(),
+  ]);
+  return { patterns, progress, threadCharts, stash, photos, deleted };
 }
