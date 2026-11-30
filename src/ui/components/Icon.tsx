@@ -1,0 +1,50 @@
+const PATHS = {
+  back: 'M15 5l-7 7 7 7',
+  plus: 'M12 5v14M5 12h14',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
+  redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
+  focus: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 100 8 4 4 0 000-8z',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  zoomIn: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5M11 8v6M8 11h6',
+  zoomOut: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5M8 11h6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  close: 'M6 6l12 12M18 6L6 18',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
+  printer: 'M7 9V4h10v5M7 17H5v-7h14v7h-2M7 14h10v6H7z',
+  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  sliders: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4',
+  flag: 'M6 21V4M6 4h11l-2 4 2 4H6',
+  pen: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
+  merge: 'M6 4v5a5 5 0 005 5h2M18 4v5a5 5 0 01-5 5M12 14v6',
+  swap: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
+  grid: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16',
+  droplet: 'M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z',
+  symbol: 'M5 5l6 6M11 5l-6 6M14 8h6M17 5v6M5 16h6M14 14l6 6M20 14l-6 6',
+  crop: 'M6 2v16h16M2 6h16v16',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  share: 'M12 3v12M8 7l4-4 4 4M5 12v8h14v-8',
+  stitch: 'M5 5l14 14M19 5L5 19',
+  refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

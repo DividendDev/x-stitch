@@ -1,0 +1,28 @@
+import { useEffect, useState } from 'react';
+
+export type Route = { name: 'library' } | { name: 'new' } | { name: 'pattern'; id: string };
+
+export function parseHash(hash: string): Route {
+  const h = hash.replace(/^#\/?/, '');
+  if (h === 'new') return { name: 'new' };
+  const m = /^p\/([\w-]+)$/.exec(h);
+  if (m) return { name: 'pattern', id: m[1] };
+  return { name: 'library' };
+}
+
+export function navigate(route: Route, replace = false) {
+  const hash = route.name === 'library' ? '#/' : route.name === 'new' ? '#/new' : `#/p/${route.id}`;
+  if (replace) history.replaceState(null, '', hash);
+  else location.hash = hash;
+  if (replace) window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parseHash(location.hash));
+  useEffect(() => {
+    const on = () => setRoute(parseHash(location.hash));
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}

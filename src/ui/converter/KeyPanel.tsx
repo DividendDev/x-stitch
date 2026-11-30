@@ -1,0 +1,68 @@
+import type { PaletteEntry } from '../../core/pattern/model';
+import { Icon } from '../components/Icon';
+import { Swatch } from '../components/controls';
+
+export function KeyPanel({
+  palette,
+  counts,
+  selected,
+  merging,
+  onSelect,
+  onMergeStart,
+  onReplace,
+  onCancel,
+}: {
+  palette: PaletteEntry[];
+  counts: ArrayLike<number>;
+  selected: number | null;
+  merging: boolean;
+  onSelect(i: number): void;
+  onMergeStart(): void;
+  onReplace(): void;
+  onCancel(): void;
+}) {
+  return (
+    <div className="key">
+      <ul className={`key-list ${merging ? 'merging' : ''}`}>
+        {palette.map((p, i) => (
+          <li key={`${p.thread.brand}:${p.thread.code}`}>
+            <button
+              type="button"
+              className={`key-row ${selected === i ? 'selected' : ''}`}
+              onClick={() => onSelect(i)}
+              disabled={merging && selected === i}
+            >
+              <Swatch rgb={p.rgb} symbol={p.symbol} />
+              <span className="code">{p.thread.code}</span>
+              <span className="name">{p.name}</span>
+              <span className="count">{counts[i]?.toLocaleString()}</span>
+            </button>
+            {selected === i && (
+              <div className="key-actions">
+                {merging ? (
+                  <button type="button" className="chip" onClick={onCancel}>
+                    <Icon name="close" size={18} /> Cancel
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={onMergeStart}
+                      disabled={palette.length < 2}
+                    >
+                      <Icon name="merge" size={18} /> Merge
+                    </button>
+                    <button type="button" className="chip" onClick={onReplace}>
+                      <Icon name="swap" size={18} /> Replace
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
