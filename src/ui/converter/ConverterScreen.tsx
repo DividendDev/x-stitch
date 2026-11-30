@@ -21,6 +21,7 @@ import { savePattern, newId } from '../../storage/repo';
 import { CancelledError, ConvertClient } from '../../workers/convertClient';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
+import { useStash } from '../app/stash';
 import { useThreadLibrary } from '../app/threads';
 import { PatternCanvas, type PatternCanvasHandle } from '../canvas/PatternCanvas';
 import type { RenderOptions } from '../canvas/renderer';
@@ -81,16 +82,33 @@ export function ConverterScreen() {
   const convertibleBrands = lib.brands().filter((b) => !b.derivedFrom);
   const activeBrands = brands.filter((b) => convertibleBrands.some((c) => c.id === b));
   const brandKey = activeBrands.join('|');
+  const stash = useStash();
+  const [ownedOnly, setOwnedOnly] = useSetting('convertOwnedOnly', false);
+  // Owned threads in the chosen brands; "Only threads I own" needs at least two.
+  const ownedKey = useMemo(() => {
+    const ids = brandKey ? brandKey.split('|') : ['DMC'];
+    return lib
+      .threads(ids)
+      .filter((t) => (stash.get(threadKey(t)) ?? 0) > 0)
+      .map(threadKey)
+      .join('|');
+  }, [lib, brandKey, stash]);
+  const ownedCount = ownedKey ? ownedKey.split('|').length : 0;
+  const useOwned = ownedOnly && ownedCount >= 2;
   const threadList = useMemo(() => {
     const ids = brandKey ? brandKey.split('|') : ['DMC'];
-    if (ids.length === 1 && ids[0] === 'DMC') return undefined;
-    return lib.threads(ids).map((t) => ({
-      brand: t.brand,
-      code: t.code,
-      name: t.name,
-      rgb: [...t.rgb] as [number, number, number],
-    }));
-  }, [lib, brandKey]);
+    const owned = useOwned ? new Set(ownedKey.split('|')) : null;
+    if (!owned && ids.length === 1 && ids[0] === 'DMC') return undefined;
+    return lib
+      .threads(ids)
+      .filter((t) => !owned || owned.has(threadKey(t)))
+      .map((t) => ({
+        brand: t.brand,
+        code: t.code,
+        name: t.name,
+        rgb: [...t.rgb] as [number, number, number],
+      }));
+  }, [lib, brandKey, useOwned, ownedKey]);
   const clientRef = useRef<ConvertClient | null>(null);
   const canvasRef = useRef<PatternCanvasHandle>(null);
   const compareRef = useRef<CompareOverlayHandle>(null);
@@ -529,6 +547,18 @@ export function ConverterScreen() {
                 </div>
               </Field>
             )}
+            <div className="field row">
+              <span
+                className="field-label"
+                title={
+                  ownedCount < 2 ? 'Add threads to your stash (Threads, in the library) first' : ''
+                }
+              >
+                Only threads I own
+                {ownedOnly && ownedCount < 2 && <span className="muted"> · stash is empty</span>}
+              </span>
+              <Toggle label="Only threads I own" checked={ownedOnly} onChange={setOwnedOnly} />
+            </div>
             <Field label="Cleanup" value={confetti === 0 ? 'Off' : confetti}>
               <Slider
                 label="Confetti cleanup threshold"

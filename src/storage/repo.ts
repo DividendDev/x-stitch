@@ -1,4 +1,5 @@
 import { db } from './db';
+import type { StashItem } from '../core/stash/stash';
 import {
   emptyProgress,
   normalizeProgress,
@@ -49,6 +50,18 @@ export async function saveProgress(progress: Progress): Promise<unknown> {
   const r = await db.progress.put(progress);
   localChanged();
   return r;
+}
+
+export function listStash(): Promise<StashItem[]> {
+  return db.stash.toArray();
+}
+
+/** Set skeins owned for each thread key (0 keeps a record so sync spreads the change). */
+export async function putStash(items: { key: string; skeins: number }[], now = Date.now()) {
+  await db.stash.bulkPut(
+    items.map((i) => ({ ...i, skeins: Math.max(0, i.skeins), updatedAt: now })),
+  );
+  localChanged();
 }
 
 /** Serialised undo history for a pattern (see core/progress/tracker encodeHistory). */

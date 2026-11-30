@@ -7,6 +7,9 @@ import { navigate } from '../app/router';
 import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
 import { ExportSheet } from '../components/ExportSheet';
+import { ShoppingListSheet } from '../threads/ShoppingListSheet';
+import { reloadStash } from '../app/stash';
+import { loadThreadCharts } from '../app/threads';
 import { Sheet } from '../components/Sheet';
 import { LibraryStatsSheet } from './LibraryStatsSheet';
 import { ChangeThreadsSheet } from './ChangeThreadsSheet';
@@ -24,6 +27,7 @@ export function LibraryScreen() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [menuFor, setMenuFor] = useState<Item | null>(null);
   const [exportFor, setExportFor] = useState<Pattern | null>(null);
+  const [shopFor, setShopFor] = useState<Pattern | null>(null);
   const [renaming, setRenaming] = useState<Item | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [reminder, setReminder] = useState<{ days: number | null } | null>(null);
@@ -78,7 +82,7 @@ export function LibraryScreen() {
     try {
       const r = await importBackup(file);
       setToast(`Restored · ${r.added} new · ${r.updated} updated`);
-      await load();
+      await Promise.all([load(), reloadStash(), loadThreadCharts()]);
     } catch (e) {
       setToast((e as Error).message);
     }
@@ -113,6 +117,7 @@ export function LibraryScreen() {
           label="Restore from backup"
           onClick={() => restoreRef.current?.click()}
         />
+        <IconButton icon="spool" label="Threads" onClick={() => navigate({ name: 'threads' })} />
         <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
         <button type="button" className="btn primary" onClick={() => navigate({ name: 'new' })}>
           <Icon name="plus" size={20} /> New
@@ -194,6 +199,8 @@ export function LibraryScreen() {
         </ul>
       </main>
 
+      {shopFor && <ShoppingListSheet pattern={shopFor} onClose={() => setShopFor(null)} />}
+
       {exportFor && (
         <ExportSheet pattern={exportFor} onClose={() => setExportFor(null)} onDone={setToast} />
       )}
@@ -215,6 +222,15 @@ export function LibraryScreen() {
               }}
             >
               <Icon name="printer" /> PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShopFor(menuFor.pattern);
+                setMenuFor(null);
+              }}
+            >
+              <Icon name="cart" /> Shopping list
             </button>
             <button
               type="button"

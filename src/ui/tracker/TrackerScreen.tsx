@@ -34,6 +34,7 @@ import type { DisplayMode, RenderModel, RenderOptions } from '../canvas/renderer
 import { useTheme } from '../app/theme';
 import { IconButton, Segmented, Toggle } from '../components/controls';
 import { ExportSheet } from '../components/ExportSheet';
+import { ShoppingListSheet } from '../threads/ShoppingListSheet';
 import { Sheet } from '../components/Sheet';
 import { useShortcuts } from '../input/keyboard';
 import { StatsSheet } from './StatsSheet';
@@ -142,6 +143,7 @@ function Tracker({ pattern, state, model, sessions: initialSessions, history: sa
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [shopping, setShopping] = useState(false);
   const sessions = useRef(initialSessions);
 
   // --- autosave: every committed change is written; writes are coalesced. ---
@@ -541,8 +543,13 @@ function Tracker({ pattern, state, model, sessions: initialSessions, history: sa
           state={state}
           sessions={sessions.current}
           onClose={() => setStatsOpen(false)}
+          onShoppingList={() => {
+            setStatsOpen(false);
+            setShopping(true);
+          }}
         />
       )}
+      {shopping && <ShoppingListSheet pattern={pattern} onClose={() => setShopping(false)} />}
 
       {settingsOpen && (
         <Sheet title="Settings" onClose={() => setSettingsOpen(false)}>

@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
 
-export type Route = { name: 'library' } | { name: 'new' } | { name: 'pattern'; id: string };
+export type Route =
+  { name: 'library' } | { name: 'new' } | { name: 'threads' } | { name: 'pattern'; id: string };
 
 export function parseHash(hash: string): Route {
   const h = hash.replace(/^#\/?/, '');
   if (h === 'new') return { name: 'new' };
+  if (h === 'threads') return { name: 'threads' };
   const m = /^p\/([\w-]+)$/.exec(h);
   if (m) return { name: 'pattern', id: m[1] };
   return { name: 'library' };
 }
 
 export function navigate(route: Route, replace = false) {
-  const hash = route.name === 'library' ? '#/' : route.name === 'new' ? '#/new' : `#/p/${route.id}`;
+  const hash =
+    route.name === 'pattern'
+      ? `#/p/${route.id}`
+      : route.name === 'library'
+        ? '#/'
+        : `#/${route.name}`;
   if (replace) history.replaceState(null, '', hash);
   else location.hash = hash;
   if (replace) window.dispatchEvent(new HashChangeEvent('hashchange'));

@@ -3,6 +3,7 @@ import type { Pattern } from '../../core/pattern/model';
 import type { ProgressState } from '../../core/progress/tracker';
 import type { Session } from '../../core/stats/sessions';
 import { patternStats } from '../../core/stats/stats';
+import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { DayChart } from '../stats/DayChart';
 import { fmtDate, fmtDuration, fmtInt, fmtMetres, fmtSkeins } from '../stats/format';
@@ -13,11 +14,13 @@ export function StatsSheet({
   state,
   sessions,
   onClose,
+  onShoppingList,
 }: {
   pattern: Pattern;
   state: ProgressState;
   sessions: readonly Session[];
   onClose(): void;
+  onShoppingList?(): void;
 }) {
   const s = useMemo(
     () =>
@@ -118,6 +121,13 @@ export function StatsSheet({
         <p className="stats-foot muted">
           Started {fmtDate(s.time.firstAt)} · last stitched {fmtDate(s.time.lastAt)}
         </p>
+      )}
+      {onShoppingList && (
+        <div className="sheet-actions">
+          <button type="button" className="btn" onClick={onShoppingList}>
+            <Icon name="cart" size={20} /> Shopping list
+          </button>
+        </div>
       )}
     </Sheet>
   );

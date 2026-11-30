@@ -1397,3 +1397,99 @@ button:disabled {
   justify-content: center;
   margin-top: 8px;
 }
+
+/* ---- Threads (stash) and shopping list ---------------------------------------- */
+
+.threads-body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 20px calc(28px + var(--sab));
+  -webkit-overflow-scrolling: touch;
+}
+
+.threads-filters {
+  max-width: 720px;
+  margin: 0 auto 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.threads-filters .search {
+  margin: 0;
+}
+
+.stash-list,
+.shop-list {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 720px;
+}
+
+.stash-list li,
+.shop-list label {
+  display: grid;
+  grid-template-columns: 36px minmax(56px, auto) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+
+.shop-list label {
+  grid-template-columns: 24px 36px minmax(56px, auto) 1fr auto;
+  cursor: pointer;
+}
+
+.shop-list label:hover,
+.stash-list li:hover {
+  background: var(--surface-2);
+}
+
+.stash-list li.owned .count {
+  color: var(--accent);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.stepper .count {
+  min-width: 2ch;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-list input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.shop-owned {
+  margin-top: 10px;
+}
+
+.shop-owned summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.empty-note {
+  text-align: center;
+  margin: 32px 0;
+}
