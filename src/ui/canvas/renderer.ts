@@ -1,5 +1,15 @@
 import { relativeLuminance } from '../../core/color/convert';
-import { EMPTY, type PaletteEntry, type ParkMarker } from '../../core/pattern/model';
+import { LineIndex, partialsByCell } from '../../core/chart/lineIndex';
+import type { ChartPage } from '../../core/chart/layout';
+import {
+  EMPTY,
+  type Backstitch,
+  type Corner,
+  type Knot,
+  type PaletteEntry,
+  type ParkMarker,
+  type PartStitch,
+} from '../../core/pattern/model';
 import type { Viewport } from '../../core/view/viewport';
 
 export interface RenderModel {
@@ -12,14 +22,71 @@ export interface RenderModel {
   parked?: ParkMarker[];
   /** Bare fabric colour, shown in unstitched cells. */
   fabric?: readonly [number, number, number];
+  partials?: PartStitch[];
+  backstitches?: Backstitch[];
+  knots?: Knot[];
+  /** Done flags parallel to the layers above (tracker only). */
+  partialsDone?: Uint8Array;
+  backDone?: Uint8Array;
+  knotsDone?: Uint8Array;
 }
 
 export type DisplayMode = 'auto' | 'colour' | 'symbol';
 
+export type Theme = 'light' | 'dark';
+
 export interface RenderOptions {
   mode: DisplayMode;
   focus: number | null;
+  theme?: Theme;
+  /** Symbol size multiplier (1 = default). */
+  symbolScale?: number;
+  boldSymbols?: boolean;
+  /** Row/column rulers along the top and left edges. */
+  rulers?: boolean;
+  /** Highlight the hovered (or last touched) row and column. */
+  crosshair?: boolean;
+  /** Printed page boundaries to outline. */
+  pages?: ChartPage[] | null;
 }
+
+/** Options that change how tiles are drawn (the rest only affect overlays). */
+const TILE_OPTIONS = ['mode', 'focus', 'theme', 'symbolScale', 'boldSymbols'] as const;
+
+interface Palette {
+  bg: string;
+  shadow: string;
+  outline: string;
+  ruler: string;
+  rulerInk: string;
+  rulerMark: string;
+}
+
+const THEMES: Record<Theme, Palette> = {
+  light: {
+    bg: '#e9e3d8',
+    shadow: 'rgba(60,45,30,0.08)',
+    outline: 'rgba(60,45,30,0.45)',
+    ruler: 'rgba(250,247,241,0.94)',
+    rulerInk: 'rgba(60,48,38,0.85)',
+    rulerMark: 'rgba(194,101,74,0.9)',
+  },
+  dark: {
+    bg: '#1d1b19',
+    shadow: 'rgba(0,0,0,0.3)',
+    outline: 'rgba(0,0,0,0.6)',
+    ruler: 'rgba(38,35,32,0.94)',
+    rulerInk: 'rgba(230,222,210,0.85)',
+    rulerMark: 'rgba(232,140,110,0.95)',
+  },
+};
+
+const CORNERS: Record<Corner, [number, number]> = {
+  tl: [0, 0],
+  tr: [1, 0],
+  bl: [0, 1],
+  br: [1, 1],
+};
 
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -34,10 +101,8 @@ interface Tile {
   pixels: number;
 }
 
-const BG = '#e9e3d8';
 const FABRIC: RGB = [255, 253, 249];
 
-const DIM_TARGET: RGB = [236, 231, 223];
 const BUCKETS = [6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 /** Below this many device pixels per cell, draw the 1px-per-cell overview only. */
 const OVERVIEW_BELOW = 6;
@@ -54,6 +119,9 @@ function mix(a: readonly number[], b: readonly number[], t: number): RGB {
 }
 function packABGR([r, g, b]: RGB): number {
   return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+}
+function unpackABGR(v: number): RGB {
+  return [v & 255, (v >> 8) & 255, (v >> 16) & 255];
 }
 function css([r, g, b]: RGB, a = 1) {
   return a === 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${a})`;
@@ -86,6 +154,14 @@ export class PatternRenderer {
   private model: RenderModel | null = null;
   private fabricPx = packABGR(FABRIC);
   private opts: RenderOptions = { mode: 'auto', focus: null };
+  private theme: Palette = THEMES.light;
+  private dimTarget: RGB = [236, 231, 223];
+  /** Grid ink chosen to show on the fabric colour. */
+  private gridInk = { fine: 'rgba(40,30,20,0.14)', major: 'rgba(40,30,20,0.42)' };
+  private partsAt = new Map<number, number[]>();
+  private hasPart = new Uint8Array(0);
+  private lines = new LineIndex();
+  private flash: { x: number; y: number; until: number } | null = null;
   private view: Viewport = { scale: 1, x: 0, y: 0 };
   private cssW = 1;
   private cssH = 1;
@@ -117,6 +193,10 @@ export class PatternRenderer {
 
   setModel(model: RenderModel) {
     this.model = model;
+    this.partsAt = partialsByCell(model.partials, model.width);
+    this.hasPart = new Uint8Array(model.cells.length);
+    for (const k of this.partsAt.keys()) this.hasPart[k] = 1;
+    this.lines = new LineIndex(model.backstitches, model.knots, model.width);
     this.rebuildSwatches();
     this.overview = makeCanvas(model.width, model.height);
     this.overviewData = new ImageData(model.width, model.height);
@@ -131,9 +211,18 @@ export class PatternRenderer {
   }
 
   setOptions(opts: RenderOptions) {
-    if (opts.mode === this.opts.mode && opts.focus === this.opts.focus) return;
+    const prev = this.opts;
     this.opts = opts;
-    this.repaintAll();
+    this.theme = THEMES[opts.theme ?? 'light'];
+    if (TILE_OPTIONS.some((k) => prev[k] !== opts[k])) {
+      this.repaintAll();
+    } else this.requestDraw();
+  }
+
+  /** Briefly ring a cell (e.g. after jumping to it). */
+  flashCell(x: number, y: number) {
+    this.flash = { x, y, until: performance.now() + 1400 };
+    this.requestDraw();
   }
 
   setViewport(v: Viewport) {
@@ -156,10 +245,32 @@ export class PatternRenderer {
     this.requestDraw();
   }
 
-  /** Cells changed (done state): update overview pixels and drop affected tiles. */
-  invalidateCells(indices: ArrayLike<number>) {
+  /**
+   * Stitches changed (done state): update overview pixels and drop affected
+   * tiles. Accepts cell indices or tracker item indices (cells, then part
+   * stitches, backstitches and knots).
+   */
+  invalidateCells(items: ArrayLike<number>) {
     const m = this.model;
-    if (!m || indices.length === 0) return;
+    if (!m || items.length === 0) return;
+    const N = m.cells.length;
+    const P = m.partials?.length ?? 0;
+    let indices: ArrayLike<number> = items;
+    let beyond = false;
+    for (let k = 0; k < items.length && !beyond; k++) beyond = items[k] >= N;
+    if (beyond) {
+      const cells: number[] = [];
+      for (let k = 0; k < items.length; k++) {
+        const i = items[k];
+        if (i < N) cells.push(i);
+        else if (i < N + P) {
+          const p = m.partials![i - N];
+          cells.push(p.y * m.width + p.x);
+        }
+      }
+      indices = cells;
+      if (!cells.length) return this.requestDraw();
+    }
     let minX = Infinity,
       minY = Infinity,
       maxX = -1,
@@ -223,7 +334,15 @@ export class PatternRenderer {
         ),
       };
     });
-    this.fabricPx = packABGR([...(m.fabric ?? FABRIC)] as RGB);
+    const fabric = [...(m.fabric ?? FABRIC)] as RGB;
+    this.fabricPx = packABGR(fabric);
+    this.gridInk =
+      relativeLuminance(...fabric) > 0.25
+        ? { fine: 'rgba(40,30,20,0.14)', major: 'rgba(40,30,20,0.42)' }
+        : { fine: 'rgba(255,255,255,0.12)', major: 'rgba(255,255,255,0.38)' };
+    // Out-of-focus colours fade towards the fabric, so they recede in any theme.
+    const DIM_TARGET = mix(fabric, [128, 128, 128], 0.12);
+    this.dimTarget = DIM_TARGET;
     // Variants: 0 solid, 1 pale, 2 solid dimmed, 3 pale dimmed.
     this.fillColours = new Uint32Array(this.swatches.length * 4);
     this.swatches.forEach((s, i) => {
@@ -237,7 +356,16 @@ export class PatternRenderer {
   private fillFor(i: number): number {
     const m = this.model!;
     const c = m.cells[i];
-    if (c === EMPTY || c >= this.swatches.length) return this.fabricPx;
+    if (c === EMPTY || c >= this.swatches.length) {
+      // A cell of only part stitches shows its first one's colour when zoomed out.
+      const parts = this.hasPart[i] ? this.partsAt.get(i) : undefined;
+      if (!parts) return this.fabricPx;
+      const p = m.partials![parts[0]];
+      if (p.palette >= this.swatches.length) return this.fabricPx;
+      const pale = m.partialsDone ? !m.partialsDone[parts[0]] : this.opts.mode === 'symbol';
+      const dim = this.opts.focus !== null && this.opts.focus !== p.palette;
+      return this.fillColours[p.palette * 4 + (pale ? 1 : 0) + (dim ? 2 : 0)];
+    }
     const pale = m.done ? !m.done[i] : this.opts.mode === 'symbol';
     const dim = this.opts.focus !== null && this.opts.focus !== c;
     return this.fillColours[c * 4 + (pale ? 1 : 0) + (dim ? 2 : 0)];
@@ -263,7 +391,7 @@ export class PatternRenderer {
     const m = this.model;
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = BG;
+    ctx.fillStyle = this.theme.bg;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     if (!m || !this.overview) return;
     this.flushOverview();
@@ -279,7 +407,7 @@ export class PatternRenderer {
     const vy1 = Math.min(m.height, Math.ceil((H - oy) / s));
 
     // Soft shadow under the fabric.
-    ctx.fillStyle = 'rgba(60,45,30,0.08)';
+    ctx.fillStyle = this.theme.shadow;
     ctx.fillRect(ox + 2 * this.dpr, oy + 3 * this.dpr, m.width * s, m.height * s);
 
     let needsMore = false;
@@ -315,13 +443,15 @@ export class PatternRenderer {
     }
 
     // Outline.
-    ctx.strokeStyle = 'rgba(60,45,30,0.45)';
+    ctx.strokeStyle = this.theme.outline;
     ctx.lineWidth = Math.max(1, this.dpr);
     ctx.strokeRect(ox, oy, m.width * s, m.height * s);
 
+    this.drawLines(ctx, s, ox, oy, vx0, vy0, vx1, vy1);
     this.drawOverlays(ctx, s, ox, oy);
+    if (this.opts.rulers) this.drawRulers(ctx, s, ox, oy);
     this.onFrame?.();
-    if (needsMore) this.requestDraw();
+    if (needsMore || this.flash) this.requestDraw();
   }
 
   private drawMajorGrid(
@@ -334,7 +464,7 @@ export class PatternRenderer {
     x1: number,
     y1: number,
   ) {
-    ctx.strokeStyle = 'rgba(40,30,20,0.25)';
+    ctx.strokeStyle = this.gridInk.major;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = Math.ceil(x0 / 10) * 10; x <= x1; x += 10) {
@@ -373,11 +503,262 @@ export class PatternRenderer {
       }
     }
     const h = this.hover;
-    if (h && h.x >= 0 && h.y >= 0 && h.x < m.width && h.y < m.height && s >= 4) {
+    const inGrid = !!h && h.x >= 0 && h.y >= 0 && h.x < m.width && h.y < m.height;
+    if (this.opts.crosshair && inGrid) {
+      ctx.fillStyle = 'rgba(194,101,74,0.13)';
+      ctx.fillRect(ox, oy + h!.y * s, m.width * s, s);
+      ctx.fillRect(ox + h!.x * s, oy, s, m.height * s);
+    }
+    if (this.opts.pages && this.opts.pages.length > 1) this.drawPages(ctx, s, ox, oy);
+    if (this.flash) {
+      const left = this.flash.until - performance.now();
+      if (left <= 0) this.flash = null;
+      else {
+        const t = 1 - left / 1400;
+        const r = s * (0.8 + 2.2 * (1 - Math.abs(Math.sin(t * Math.PI * 3)))) + 6 * this.dpr;
+        ctx.strokeStyle = `rgba(194,101,74,${Math.min(1, left / 400)})`;
+        ctx.lineWidth = Math.max(2, 2.5 * this.dpr);
+        ctx.beginPath();
+        ctx.arc(ox + (this.flash.x + 0.5) * s, oy + (this.flash.y + 0.5) * s, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    if (h && inGrid && s >= 4) {
       ctx.strokeStyle = 'rgba(194,101,74,0.95)';
       ctx.lineWidth = Math.max(2, this.dpr * 1.5);
       ctx.strokeRect(ox + h.x * s, oy + h.y * s, s, s);
     }
+  }
+
+  /** Colour for a part stitch, backstitch or knot given its done state. */
+  private strokeColour(palette: number, done: boolean | null): string {
+    const sw = this.swatches[palette];
+    if (!sw) return '#000';
+    const dim = this.opts.focus !== null && this.opts.focus !== palette;
+    // Undone shapes are paler than done ones, but less so than full cells:
+    // a thin shape needs more colour to stay visible on the fabric.
+    const base =
+      done === false || (done === null && this.opts.mode === 'symbol')
+        ? mix(sw.solid, [255, 255, 255], 0.38)
+        : sw.solid;
+    return css(dim ? mix(base, this.dimTarget, 0.82) : base);
+  }
+
+  private drawPart(ctx: Ctx2D, p: PartStitch, k: number, px: number, py: number, b: number) {
+    const m = this.model!;
+    const done = m.partialsDone ? !!m.partialsDone[k] : null;
+    const colour = this.strokeColour(p.palette, done);
+    const at = (u: number, v: number): [number, number] => [px + u * b, py + v * b];
+    const [cu, cv] = CORNERS[p.corner ?? 'tl'];
+    ctx.fillStyle = colour;
+    ctx.strokeStyle = colour;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, b * 0.26);
+    ctx.beginPath();
+    if (p.kind === 'half') {
+      const slash = p.dir === '/';
+      ctx.moveTo(...at(0.12, slash ? 0.88 : 0.12));
+      ctx.lineTo(...at(0.88, slash ? 0.12 : 0.88));
+      ctx.stroke();
+    } else if (p.kind === 'quarter') {
+      ctx.moveTo(...at(cu ? 0.88 : 0.12, cv ? 0.88 : 0.12));
+      ctx.lineTo(...at(0.5, 0.5));
+      ctx.stroke();
+    } else if (p.kind === 'threeQuarter') {
+      ctx.moveTo(...at(cu, cv));
+      ctx.lineTo(...at(1 - cu, cv));
+      ctx.lineTo(...at(cu, 1 - cv));
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      const inset = 0.08;
+      ctx.rect(
+        px + (cu ? 0.5 : inset) * b,
+        py + (cv ? 0.5 : inset) * b,
+        (0.5 - inset) * b,
+        (0.5 - inset) * b,
+      );
+      ctx.fill();
+    }
+    if (done && b >= 11) {
+      // Done tick: a small light cross at the stitch's centre of mass.
+      const sw = this.swatches[p.palette];
+      if (!sw) return;
+      const cx = p.kind === 'half' ? 0.5 : cu ? 0.72 : 0.28;
+      const cy = p.kind === 'half' ? 0.5 : cv ? 0.72 : 0.28;
+      const r = b * 0.1;
+      ctx.strokeStyle = sw.doneInk;
+      ctx.lineWidth = Math.max(1, b * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(px + cx * b - r, py + cy * b - r);
+      ctx.lineTo(px + cx * b + r, py + cy * b + r);
+      ctx.moveTo(px + cx * b + r, py + cy * b - r);
+      ctx.lineTo(px + cx * b - r, py + cy * b + r);
+      ctx.stroke();
+    }
+  }
+
+  /** Backstitch and knots, drawn every frame over the tiles. */
+  private drawLines(
+    ctx: CanvasRenderingContext2D,
+    s: number,
+    ox: number,
+    oy: number,
+    vx0: number,
+    vy0: number,
+    vx1: number,
+    vy1: number,
+  ) {
+    const m = this.model!;
+    if (this.lines.empty) return;
+    const { back, knot } = this.lines.query(vx0 - 1, vy0 - 1, vx1 + 1, vy1 + 1);
+    ctx.lineCap = 'round';
+    const w = Math.max(1.4 * this.dpr, s * 0.13);
+    for (const i of back) {
+      const l = m.backstitches![i];
+      // Full colour either way (pale lines vanish on light fabric); undone is dashed.
+      const done = m.backDone ? !!m.backDone[i] : null;
+      ctx.strokeStyle = this.strokeColour(l.palette, true);
+      ctx.lineWidth = done === false ? w * 0.85 : w;
+      ctx.setLineDash(done === false ? [w * 1.5, w * 1.3] : []);
+      ctx.beginPath();
+      ctx.moveTo(ox + l.x1 * s, oy + l.y1 * s);
+      ctx.lineTo(ox + l.x2 * s, oy + l.y2 * s);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const r = Math.max(2 * this.dpr, s * 0.2);
+    for (const i of knot) {
+      const n = m.knots![i];
+      const done = m.knotsDone ? !!m.knotsDone[i] : null;
+      // Undone: a ring in the thread colour; done: a filled dot.
+      const colour = this.strokeColour(n.palette, true);
+      ctx.beginPath();
+      ctx.arc(ox + n.x * s, oy + n.y * s, r, 0, Math.PI * 2);
+      if (done === false) {
+        ctx.lineWidth = Math.max(1.5 * this.dpr, r * 0.45);
+        ctx.strokeStyle = colour;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = colour;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1, this.dpr);
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.stroke();
+      }
+    }
+  }
+
+  private drawPages(ctx: CanvasRenderingContext2D, s: number, ox: number, oy: number) {
+    const pages = this.opts.pages!;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(40,90,160,0.75)';
+    ctx.lineWidth = Math.max(1.5, 2 * this.dpr);
+    ctx.setLineDash([6 * this.dpr, 4 * this.dpr]);
+    for (const p of pages) {
+      ctx.strokeRect(ox + p.x0 * s, oy + p.y0 * s, (p.x1 - p.x0) * s, (p.y1 - p.y0) * s);
+    }
+    ctx.setLineDash([]);
+    const fs = Math.round(12 * this.dpr);
+    ctx.font = `700 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of pages) {
+      const x = ox + p.x0 * s + fs * 1.4;
+      const y = oy + p.y0 * s + fs * 1.4;
+      ctx.fillStyle = 'rgba(40,90,160,0.9)';
+      ctx.beginPath();
+      ctx.arc(x, y, fs, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(p.index + 1), x, y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  private drawRulers(ctx: CanvasRenderingContext2D, s: number, ox: number, oy: number) {
+    const m = this.model!;
+    const t = this.theme;
+    const R = Math.round(20 * this.dpr);
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const h = this.hover;
+    ctx.save();
+    ctx.fillStyle = t.ruler;
+    ctx.fillRect(0, 0, W, R);
+    ctx.fillRect(0, R, R, H - R);
+    // Highlight the hovered row/column.
+    if (h && h.x >= 0 && h.x < m.width) {
+      ctx.fillStyle = 'rgba(194,101,74,0.22)';
+      ctx.fillRect(ox + h.x * s, 0, s, R);
+    }
+    if (h && h.y >= 0 && h.y < m.height) {
+      ctx.fillStyle = 'rgba(194,101,74,0.22)';
+      ctx.fillRect(0, oy + h.y * s, R, s);
+    }
+    // Ticks every cell when there's room, every 5 and 10 otherwise; labels every 10.
+    const step = s >= 5 ? 1 : s >= 1.2 ? 5 : 10;
+    const labelEvery = s * 10 >= 22 * this.dpr ? 10 : s * 50 >= 22 * this.dpr ? 50 : 100;
+    ctx.strokeStyle = t.rulerInk;
+    ctx.fillStyle = t.rulerInk;
+    ctx.lineWidth = 1;
+    const fs = Math.round(9.5 * this.dpr);
+    ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const tick = (n: number) => (n % 10 === 0 ? R * 0.5 : n % 5 === 0 ? R * 0.32 : R * 0.18);
+    const xa = Math.max(0, Math.floor((R - ox) / s / step) * step);
+    const xb = Math.min(m.width, Math.ceil((W - ox) / s));
+    ctx.beginPath();
+    for (let n = xa; n <= xb; n += step) {
+      const px = Math.round(ox + n * s) + 0.5;
+      if (px < R) continue;
+      ctx.moveTo(px, R);
+      ctx.lineTo(px, R - tick(n));
+    }
+    const ya = Math.max(0, Math.floor((R - oy) / s / step) * step);
+    const yb = Math.min(m.height, Math.ceil((H - oy) / s));
+    for (let n = ya; n <= yb; n += step) {
+      const py = Math.round(oy + n * s) + 0.5;
+      if (py < R) continue;
+      ctx.moveTo(R, py);
+      ctx.lineTo(R - tick(n), py);
+    }
+    ctx.stroke();
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    for (let n = Math.ceil(xa / labelEvery) * labelEvery; n <= xb; n += labelEvery) {
+      const px = ox + n * s;
+      if (px > R + 2 && n > 0) ctx.fillText(String(n), px + 2 * this.dpr, 2 * this.dpr);
+    }
+    ctx.save();
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'right';
+    for (let n = Math.ceil(ya / labelEvery) * labelEvery; n <= yb; n += labelEvery) {
+      const py = oy + n * s;
+      if (py > R + 2 && n > 0) ctx.fillText(String(n), -py - 2 * this.dpr, 2 * this.dpr);
+    }
+    ctx.restore();
+    // Centre arrows.
+    ctx.fillStyle = t.rulerMark;
+    const a = R * 0.32;
+    const cx = ox + (m.width / 2) * s;
+    if (cx > R && cx < W) {
+      ctx.beginPath();
+      ctx.moveTo(cx - a, R - a * 1.2);
+      ctx.lineTo(cx + a, R - a * 1.2);
+      ctx.lineTo(cx, R);
+      ctx.fill();
+    }
+    const cy = oy + (m.height / 2) * s;
+    if (cy > R && cy < H) {
+      ctx.beginPath();
+      ctx.moveTo(R - a * 1.2, cy - a);
+      ctx.lineTo(R - a * 1.2, cy + a);
+      ctx.lineTo(R, cy);
+      ctx.fill();
+    }
+    ctx.fillStyle = t.ruler;
+    ctx.fillRect(0, 0, R, R);
+    ctx.restore();
   }
 
   private key(bucket: number, tx: number, ty: number) {
@@ -416,6 +797,23 @@ export class PatternRenderer {
     const focus = this.opts.focus;
     const done = m.done;
 
+    // Part stitches: bare fabric with the stitch shapes on top.
+    if (m.partials?.length) {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = y * m.width + x;
+          if (!this.hasPart[i]) continue;
+          const px = (x - x0) * b;
+          const py = (y - y0) * b;
+          if (m.cells[i] === EMPTY) {
+            ctx.fillStyle = css(unpackABGR(this.fabricPx));
+            ctx.fillRect(px, py, b, b);
+          }
+          for (const k of this.partsAt.get(i)!) this.drawPart(ctx, m.partials[k], k, px, py, b);
+        }
+      }
+    }
+
     // Done marks: a cross in each finished stitch.
     if (done && b >= 11) {
       ctx.lineCap = 'round';
@@ -444,7 +842,7 @@ export class PatternRenderer {
     if (symbols) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `600 ${Math.round(b * 0.64)}px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`;
+      ctx.font = `${this.opts.boldSymbols ? 800 : 600} ${Math.round(b * 0.64 * (this.opts.symbolScale ?? 1))}px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const i = y * m.width + x;
@@ -462,7 +860,7 @@ export class PatternRenderer {
     // Grid: fine lines each cell, heavier every 10.
     if (b >= 8) {
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(40,30,20,0.14)';
+      ctx.strokeStyle = this.gridInk.fine;
       ctx.beginPath();
       for (let x = x0; x <= x1; x++) {
         if (x % 10 === 0) continue;
@@ -479,7 +877,7 @@ export class PatternRenderer {
       ctx.stroke();
     }
     ctx.lineWidth = b >= 22 ? 2 : 1;
-    ctx.strokeStyle = 'rgba(40,30,20,0.42)';
+    ctx.strokeStyle = this.gridInk.major;
     ctx.beginPath();
     const off = ctx.lineWidth === 2 ? 0 : 0.5;
     for (let x = Math.ceil(x0 / 10) * 10; x <= x1; x += 10) {

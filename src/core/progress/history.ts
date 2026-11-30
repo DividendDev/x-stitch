@@ -29,6 +29,17 @@ export class History<T> {
     return this.future.length > 0;
   }
 
+  /** Undoable entries, oldest first. */
+  entries(): readonly T[] {
+    return this.past;
+  }
+
+  /** Replace the undo stack (e.g. restored from storage); clears redo. */
+  restore(past: readonly T[]) {
+    this.past = past.slice();
+    this.future = [];
+  }
+
   clear() {
     this.past = [];
     this.future = [];

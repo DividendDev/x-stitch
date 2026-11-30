@@ -23,8 +23,8 @@ export function StatsSheet({
     () =>
       patternStats(
         {
-          totalByColour: state.totalByColour,
-          doneByColour: state.doneByColour,
+          totalByColour: state.crossTotalByColour,
+          doneByColour: state.crossDoneByColour,
           fabricCount: pattern.fabricCount,
           sessions,
         },
@@ -50,6 +50,19 @@ export function StatsSheet({
       <div className="stat-grid">
         <StatTile label="Stitched" value={fmtInt(s.stitches.done)} />
         <StatTile label="Remaining" value={fmtInt(s.stitches.remaining)} />
+        {state.backTotal > 0 && (
+          <StatTile
+            label="Backstitch"
+            value={`${fmtInt(state.backDoneCount)} / ${fmtInt(state.backTotal)}`}
+            sub="lines"
+          />
+        )}
+        {state.knotTotal > 0 && (
+          <StatTile
+            label="Knots"
+            value={`${fmtInt(state.knotDoneCount)} / ${fmtInt(state.knotTotal)}`}
+          />
+        )}
         <StatTile
           label="Colours to do"
           value={fmtInt(s.colours.remaining)}

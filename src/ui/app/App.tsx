@@ -5,10 +5,12 @@ import { ConverterScreen } from '../converter/ConverterScreen';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { TrackerScreen } from '../tracker/TrackerScreen';
 import { useRoute } from './router';
+import { useDocumentTheme } from './theme';
 import { UpdatePrompt } from './UpdatePrompt';
 
 export function App() {
   const route = useRoute();
+  useDocumentTheme();
   useEffect(() => {
     void initStorage();
     void loadThreadCharts();

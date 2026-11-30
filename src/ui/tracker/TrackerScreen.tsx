@@ -3,14 +3,19 @@ import { EMPTY, type ParkMarker, type Pattern } from '../../core/pattern/model';
 import { floodRegion } from '../../core/progress/fill';
 import { History } from '../../core/progress/history';
 import { cellsOnLine } from '../../core/progress/line';
+import { DEFAULT_PAGE_GRID, paginate } from '../../core/chart/layout';
+import { LineIndex, partialsByCell } from '../../core/chart/lineIndex';
 import {
+  decodeHistory,
+  encodeHistory,
   mergeStitchChanges,
+  nearestUndone,
   ProgressState,
   type Change,
   type StitchChange,
 } from '../../core/progress/tracker';
 import { recordActivity, type Session } from '../../core/stats/sessions';
-import { getPattern, getProgress, saveProgress } from '../../storage/repo';
+import { getHistory, getPattern, getProgress, saveHistory, saveProgress } from '../../storage/repo';
 import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
@@ -21,19 +26,24 @@ import {
   type PatternCanvasHandle,
 } from '../canvas/PatternCanvas';
 import type { DisplayMode, RenderModel, RenderOptions } from '../canvas/renderer';
+import { useTheme } from '../app/theme';
 import { IconButton, Segmented, Toggle } from '../components/controls';
 import { Sheet } from '../components/Sheet';
 import { useShortcuts } from '../input/keyboard';
 import { StatsSheet } from './StatsSheet';
 import { ThreadDrawer } from './ThreadDrawer';
 
-type Tool = 'stitch' | 'park';
+type Tool = 'stitch' | 'park' | 'lines';
+
+/** How close (in cells) a tap must be to a backstitch or knot to mark it. */
+const LINE_REACH = 0.42;
 
 interface Loaded {
   pattern: Pattern;
   state: ProgressState;
   model: RenderModel;
   sessions: Session[];
+  history: Change[];
 }
 
 export function TrackerScreen({ id }: { id: string }) {
@@ -44,13 +54,21 @@ export function TrackerScreen({ id }: { id: string }) {
       const pattern = await getPattern(id);
       if (!live) return;
       if (!pattern) return navigate({ name: 'library' }, true);
-      const progress = await getProgress(pattern);
+      const [progress, saved] = await Promise.all([getProgress(pattern), getHistory(pattern.id)]);
       if (!live) return;
       const state = new ProgressState(
         pattern.cells,
         pattern.palette.length,
         progress.done,
         progress.parked,
+        {
+          partials: pattern.partials,
+          backstitches: pattern.backstitches,
+          knots: pattern.knots,
+          partialsDone: progress.partialsDone,
+          backDone: progress.backDone,
+          knotsDone: progress.knotsDone,
+        },
       );
       const model: RenderModel = {
         width: pattern.width,
@@ -60,8 +78,22 @@ export function TrackerScreen({ id }: { id: string }) {
         done: state.done,
         parked: state.parked,
         fabric: pattern.fabric?.rgb,
+        partials: pattern.partials,
+        backstitches: pattern.backstitches,
+        knots: pattern.knots,
+        partialsDone: state.partialsDone,
+        backDone: state.backDone,
+        knotsDone: state.knotsDone,
       };
-      setLoaded({ pattern, state, model, sessions: progress.sessions ?? [] });
+      // Undo history from earlier visits, if it still fits this pattern.
+      const history = saved ? decodeHistory(saved) : [];
+      setLoaded({
+        pattern,
+        state,
+        model,
+        sessions: progress.sessions ?? [],
+        history: history.every((c) => state.fits(c)) ? history : [],
+      });
     })();
     return () => {
       live = false;
@@ -72,9 +104,28 @@ export function TrackerScreen({ id }: { id: string }) {
   return <Tracker {...loaded} />;
 }
 
-function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
+function Tracker({ pattern, state, model, sessions: initialSessions, history: saved }: Loaded) {
   const canvasRef = useRef<PatternCanvasHandle>(null);
-  const history = useRef(new History<Change>()).current;
+  const history = useMemo(() => {
+    const h = new History<Change>();
+    h.restore(saved);
+    return h;
+  }, [saved]);
+  const lines = useMemo(
+    () => new LineIndex(pattern.backstitches, pattern.knots, pattern.width),
+    [pattern],
+  );
+  const partsAt = useMemo(() => partialsByCell(pattern.partials, pattern.width), [pattern]);
+  const theme = useTheme();
+  const [rulers, setRulers] = useSetting('rulers', true);
+  const [crosshair, setCrosshair] = useSetting('crosshair', true);
+  const [showPages, setShowPages] = useSetting('showPages', false);
+  const [symbolScale, setSymbolScale] = useSetting('symbolScale', 1);
+  const [boldSymbols, setBoldSymbols] = useSetting('boldSymbols', false);
+  const [themeSetting, setThemeSetting] = useSetting<'system' | 'light' | 'dark'>(
+    'theme',
+    'system',
+  );
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [focus, setFocus] = useState<number | null>(null);
   const lastFocus = useRef<number | null>(null);
@@ -95,19 +146,26 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
     if (saving.current) return;
     const run = (): Promise<unknown> => {
       dirty.current = false;
-      return saveProgress({
-        patternId: pattern.id,
-        done: state.done,
-        doneCount: state.doneCount,
-        parked: state.parked,
-        sessions: sessions.current,
-        updatedAt: Date.now(),
-      })
+      return Promise.all([
+        saveProgress({
+          patternId: pattern.id,
+          // Copies: the state's arrays are views into one shared buffer.
+          done: state.done.slice(),
+          doneCount: state.doneCount,
+          parked: state.parked,
+          partialsDone: state.partialsDone.slice(),
+          backDone: state.backDone.slice(),
+          knotsDone: state.knotsDone.slice(),
+          sessions: sessions.current,
+          updatedAt: Date.now(),
+        }),
+        saveHistory(pattern.id, encodeHistory(history.entries())),
+      ])
         .catch((e) => console.error('autosave failed', e))
         .then(() => (dirty.current ? run() : (saving.current = null)));
     };
     saving.current = run();
-  }, [pattern.id, state]);
+  }, [pattern.id, state, history]);
 
   // Batch React updates for the progress readouts to one per frame.
   const frame = useRef(0);
@@ -172,17 +230,50 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
   const toolRef = useRef(tool);
   toolRef.current = tool;
 
-  const markable = (i: number) => {
-    const c = pattern.cells[i];
-    return c !== EMPTY && (focusRef.current === null || focusRef.current === c);
+  const inFocus = (colour: number) =>
+    colour !== EMPTY && (focusRef.current === null || focusRef.current === colour);
+  /** Item indices to mark in cell i: its full stitch and part stitches, in focus. */
+  const itemsIn = (i: number): number[] => {
+    const out: number[] = [];
+    if (inFocus(pattern.cells[i])) out.push(i);
+    for (const k of partsAt.get(i) ?? [])
+      if (inFocus(pattern.partials![k].palette)) out.push(state.partStart + k);
+    return out;
+  };
+  const markable = (i: number) => itemsIn(i).length > 0;
+
+  /** Backstitch/knot items near a point (cell units), respecting focus. */
+  const linesAt = (c: Cell): number[] =>
+    lines
+      .hit(c.fx ?? c.x + 0.5, c.fy ?? c.y + 0.5, LINE_REACH)
+      .filter((h) =>
+        inFocus(
+          h.kind === 'back'
+            ? pattern.backstitches![h.index].palette
+            : pattern.knots![h.index].palette,
+        ),
+      )
+      .map((h) => (h.kind === 'back' ? state.backStart : state.knotStart) + h.index);
+
+  const markItems = (idx: number[]) => {
+    const s = stroke.current!;
+    const ch = state.setCells(idx, s.value);
+    if (ch) {
+      s.changes.push(ch);
+      canvasRef.current?.invalidate(ch.indices);
+      refresh();
+    }
   };
 
   const markCells = (cells: Cell[]) => {
     const s = stroke.current!;
-    const idx = cells
-      .filter(inBounds)
-      .map((c) => c.y * W + c.x)
-      .filter(markable);
+    if (toolRef.current === 'lines') {
+      // Sample along the drag so fast strokes don't skip lines.
+      const idx = new Set<number>();
+      for (const c of cells) for (const i of linesAt(c)) idx.add(i);
+      return markItems([...idx]);
+    }
+    const idx = cells.filter(inBounds).flatMap((c) => itemsIn(c.y * W + c.x));
     const ch = state.setCells(idx, s.value);
     if (ch) {
       s.changes.push(ch);
@@ -209,6 +300,16 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
   const marking: MarkHandlers = {
     start(c) {
       if (toolRef.current === 'park') return toggleParked(c);
+      if (toolRef.current === 'lines') {
+        const hit = linesAt(c);
+        stroke.current = {
+          value: hit.length && state.items[hit[0]] ? 0 : 1,
+          last: c,
+          changes: [],
+        };
+        if (hit.length) markItems([hit[0]]);
+        return;
+      }
       if (!inBounds(c)) {
         stroke.current = null;
         return;
@@ -219,12 +320,29 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
         stroke.current = { value: 1, last: c, changes: [] };
         return;
       }
-      stroke.current = { value: state.done[i] ? 0 : 1, last: c, changes: [] };
+      stroke.current = { value: state.items[itemsIn(i)[0]] ? 0 : 1, last: c, changes: [] };
       markCells([c]);
     },
     move(c) {
       const s = stroke.current;
-      if (!s || (c.x === s.last.x && c.y === s.last.y)) return;
+      if (!s) return;
+      if (toolRef.current === 'lines') {
+        // Interpolate exact positions every ~1/4 cell between samples.
+        const ax = s.last.fx ?? s.last.x + 0.5;
+        const ay = s.last.fy ?? s.last.y + 0.5;
+        const bx = c.fx ?? c.x + 0.5;
+        const by = c.fy ?? c.y + 0.5;
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 4));
+        const pts: Cell[] = [];
+        for (let k = 1; k <= n; k++) {
+          const fx = ax + ((bx - ax) * k) / n;
+          const fy = ay + ((by - ay) * k) / n;
+          pts.push({ x: Math.floor(fx), y: Math.floor(fy), fx, fy });
+        }
+        s.last = c;
+        return markCells(pts);
+      }
+      if (c.x === s.last.x && c.y === s.last.y) return;
       const line = cellsOnLine(s.last.x, s.last.y, c.x, c.y).map(([x, y]) => ({ x, y }));
       s.last = c;
       markCells(line.slice(1));
@@ -244,7 +362,7 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
       refresh();
     },
     fill(c) {
-      if (toolRef.current === 'park' || !inBounds(c)) return;
+      if (toolRef.current !== 'stitch' || !inBounds(c)) return;
       const i = c.y * W + c.x;
       if (!markable(i)) return;
       const region = floodRegion(pattern.cells, W, H, c.x, c.y);
@@ -283,7 +401,23 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
     setFocusColour(firstOpen >= 0 ? firstOpen : 0);
   };
 
+  /** Jump to the unstitched cell of the focus colour nearest the view centre. */
+  const goToNext = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const v = canvas.view();
+    const el = document.querySelector('.tracker .pattern-canvas');
+    const r = el?.getBoundingClientRect();
+    const cx = ((r?.width ?? 0) / 2 - v.x) / v.scale;
+    const cy = ((r?.height ?? 0) / 2 - v.y) / v.scale;
+    const i = nearestUndone(state, W, focus, cx, cy, pattern.palette.length);
+    if (i < 0) return;
+    canvas.showCell(i % W, Math.floor(i / W));
+  };
+
   useShortcuts({
+    n: goToNext,
+    l: () => setTool((t) => (t === 'lines' ? 'stitch' : 'lines')),
     'mod+z': undo,
     'mod+shift+z': redo,
     'mod+y': redo,
@@ -296,10 +430,28 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
     p: () => setTool((t) => (t === 'park' ? 'stitch' : 'park')),
   });
 
-  const options = useMemo<RenderOptions>(
-    () => ({ mode: displayMode, focus }),
-    [displayMode, focus],
+  const pages = useMemo(
+    () =>
+      showPages
+        ? paginate(W, H, DEFAULT_PAGE_GRID.perX, DEFAULT_PAGE_GRID.perY, DEFAULT_PAGE_GRID.overlap)
+            .pages
+        : null,
+    [showPages, W, H],
   );
+  const options = useMemo<RenderOptions>(
+    () => ({
+      mode: displayMode,
+      focus,
+      theme,
+      rulers,
+      crosshair,
+      pages,
+      symbolScale,
+      boldSymbols,
+    }),
+    [displayMode, focus, theme, rulers, crosshair, pages, symbolScale, boldSymbols],
+  );
+  const hasLines = lines.backstitches.length + lines.knots.length > 0;
   const pct = state.percent();
 
   return (
@@ -319,6 +471,15 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
         <div className="spacer" />
         <IconButton icon="undo" label="Undo (Ctrl+Z)" onClick={undo} disabled={!history.canUndo} />
         <IconButton icon="redo" label="Redo (Ctrl+Y)" onClick={redo} disabled={!history.canRedo} />
+        {hasLines && (
+          <IconButton
+            icon="line"
+            label="Backstitch & knots (L)"
+            active={tool === 'lines'}
+            onClick={() => setTool(tool === 'lines' ? 'stitch' : 'lines')}
+          />
+        )}
+        <IconButton icon="next" label="Next unstitched (N)" onClick={goToNext} />
         <IconButton
           icon="flag"
           label="Parking markers (P)"
@@ -358,7 +519,7 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
           options={options}
           marking={marking}
           fingerMarking={fingerMarking}
-          className={tool === 'park' ? 'tool-park' : ''}
+          className={tool === 'park' ? 'tool-park' : tool === 'lines' ? 'tool-lines' : ''}
         />
         <aside className="drawer">
           <button
@@ -395,6 +556,48 @@ function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
               label="Finger marks stitches"
               checked={fingerMarking}
               onChange={setFingerMarking}
+            />
+          </div>
+          <div className="field row">
+            <span className="field-label">Rulers</span>
+            <Toggle label="Rulers" checked={rulers} onChange={setRulers} />
+          </div>
+          <div className="field row">
+            <span className="field-label">Highlight row and column</span>
+            <Toggle label="Highlight row and column" checked={crosshair} onChange={setCrosshair} />
+          </div>
+          <div className="field row">
+            <span className="field-label">Show printed pages</span>
+            <Toggle label="Show printed pages" checked={showPages} onChange={setShowPages} />
+          </div>
+          <div className="field">
+            <span className="field-label">Symbol size</span>
+            <Segmented<number>
+              label="Symbol size"
+              value={symbolScale}
+              onChange={setSymbolScale}
+              options={[
+                { value: 0.8, label: 'Small' },
+                { value: 1, label: 'Medium' },
+                { value: 1.25, label: 'Large' },
+              ]}
+            />
+          </div>
+          <div className="field row">
+            <span className="field-label">Bold symbols</span>
+            <Toggle label="Bold symbols" checked={boldSymbols} onChange={setBoldSymbols} />
+          </div>
+          <div className="field">
+            <span className="field-label">Appearance</span>
+            <Segmented<'system' | 'light' | 'dark'>
+              label="Appearance"
+              value={themeSetting}
+              onChange={setThemeSetting}
+              options={[
+                { value: 'system', label: 'System' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
             />
           </div>
           <div className="field">

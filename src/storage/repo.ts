@@ -51,6 +51,15 @@ export async function saveProgress(progress: Progress): Promise<unknown> {
   return r;
 }
 
+/** Serialised undo history for a pattern (see core/progress/tracker encodeHistory). */
+export async function getHistory(patternId: string): Promise<string | null> {
+  return (await db.history.get(patternId))?.data ?? null;
+}
+
+export function saveHistory(patternId: string, data: string): Promise<unknown> {
+  return db.history.put({ patternId, data, updatedAt: Date.now() });
+}
+
 export async function listPatterns(): Promise<{ pattern: Pattern; progress?: Progress }[]> {
   const [patterns, progress] = await Promise.all([
     db.patterns.orderBy('updatedAt').reverse().toArray(),

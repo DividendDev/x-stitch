@@ -1,3 +1,13 @@
+/** Cells per printed chart page and the rows/columns repeated between pages. */
+export interface PageGrid {
+  perX: number;
+  perY: number;
+  overlap: number;
+}
+
+/** A4 portrait at 3 mm per cell (the PDF export's default). */
+export const DEFAULT_PAGE_GRID: PageGrid = { perX: 60, perY: 84, overlap: 2 };
+
 export interface ChartPage {
   index: number;
   col: number;

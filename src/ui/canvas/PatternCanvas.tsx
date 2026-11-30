@@ -13,6 +13,9 @@ import { PatternRenderer, type RenderModel, type RenderOptions } from './rendere
 export interface Cell {
   x: number;
   y: number;
+  /** Exact position in cell units (for hit-testing lines). */
+  fx?: number;
+  fy?: number;
 }
 
 /** Marking callbacks in cell coordinates (may be outside the grid). */
@@ -32,6 +35,8 @@ export interface PatternCanvasHandle {
   paletteChanged(): void;
   hoveredCell(): Cell | null;
   view(): Viewport;
+  /** Centre the view on a cell (zooming in if far out) and flash it. */
+  showCell(x: number, y: number): void;
 }
 
 interface Props {
@@ -88,6 +93,13 @@ export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function Pat
     paletteChanged: () => rendererRef.current?.paletteChanged(),
     hoveredCell: () => hoverRef.current,
     view: () => viewRef.current,
+    showCell(x, y) {
+      const { w, h } = sizeRef.current;
+      const v = viewRef.current;
+      const scale = Math.max(v.scale, 14);
+      apply({ scale, x: w / 2 - (x + 0.5) * scale, y: h / 2 - (y + 0.5) * scale });
+      rendererRef.current?.flashCell(x, y);
+    },
   }));
 
   // Renderer + input lifetime.
@@ -96,13 +108,22 @@ export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function Pat
     const wrap = wrapRef.current!;
     const renderer = new PatternRenderer(canvas);
     rendererRef.current = renderer;
-    const toCell = (x: number, y: number) => screenToCell(viewRef.current, x, y);
+    const toCell = (x: number, y: number): Cell => {
+      const v = viewRef.current;
+      return { ...screenToCell(v, x, y), fx: (x - v.x) / v.scale, fy: (y - v.y) / v.scale };
+    };
+    // Touch has no hover: follow the finger so the crosshair and rulers track it.
+    const touched = (c: Cell) => {
+      hoverRef.current = c;
+      renderer.setHover(c);
+      return c;
+    };
 
     const input = new PointerInput(
       wrap,
       {
-        markStart: (x, y) => live.current.marking?.start(toCell(x, y)),
-        markMove: (x, y) => live.current.marking?.move(toCell(x, y)),
+        markStart: (x, y) => live.current.marking?.start(touched(toCell(x, y))),
+        markMove: (x, y) => live.current.marking?.move(touched(toCell(x, y))),
         markEnd: () => live.current.marking?.end(),
         markCancel: () => live.current.marking?.cancel(),
         fill: (x, y) => live.current.marking?.fill(toCell(x, y)),

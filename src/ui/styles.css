@@ -8,6 +8,7 @@
   --accent: #c2654a;
   --accent-soft: #f3dfd6;
   --sage: #6f8f72;
+  --canvas-bg: #e9e3d8;
   --radius: 14px;
   --tap: 48px;
   --sat: env(safe-area-inset-top, 0px);
@@ -25,6 +26,20 @@
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme='dark'] {
+  --bg: #1d1b19;
+  --surface: #262321;
+  --surface-2: #322e2b;
+  --ink: #ece4d9;
+  --muted: #a39789;
+  --line: #3f3a35;
+  --accent: #e08a6c;
+  --accent-soft: #4a3129;
+  --sage: #8fb092;
+  --canvas-bg: #1d1b19;
+  color-scheme: dark;
 }
 
 * {
@@ -473,7 +488,7 @@ button:disabled {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  background: #e9e3d8;
+  background: var(--canvas-bg);
 }
 
 .pattern-canvas canvas {
@@ -530,7 +545,7 @@ button:disabled {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: #e9e3d8;
+  background: var(--canvas-bg);
 }
 
 .stage-tabs {
@@ -889,7 +904,7 @@ button:disabled {
 
 .thumb {
   aspect-ratio: 4 / 3;
-  background: #e9e3d8;
+  background: var(--canvas-bg);
   display: grid;
   place-items: center;
   padding: 14px;
@@ -1371,4 +1386,8 @@ button:disabled {
 .chip.stale {
   color: var(--muted);
   text-decoration: line-through;
+}
+
+.pattern-canvas.tool-lines {
+  cursor: crosshair;
 }
