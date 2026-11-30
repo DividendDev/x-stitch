@@ -29,8 +29,7 @@ certificate for localhost and your LAN IPs. Safari only trusts it once the CA is
 installed on the iPad:
 
 1. Find the CA: mkcert keeps it in its CAROOT folder, on Windows
-   `%LOCALAPPDATA%mkcert
-ootCA.pem`.
+   `%LOCALAPPDATA%\mkcert\rootCA.pem`.
 2. Send `rootCA.pem` to the iPad (AirDrop, email, OneDrive) and open it; install the
    profile under **Settings → General → VPN & Device Management**.
 3. Enable it under **Settings → General → About → Certificate Trust Settings**.
