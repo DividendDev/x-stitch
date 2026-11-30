@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyEdits,
+  applyOverrides,
+  dominantBorderColour,
+  emptyOverrides,
   mergeColours,
+  paletteKey,
   replaceThread,
+  unstitchColour,
   type Chart,
 } from '../../../src/core/pattern/edits';
 import { EMPTY, type PaletteEntry } from '../../../src/core/pattern/model';
@@ -89,5 +94,69 @@ describe('edits on partial stitches, backstitch and knots', () => {
     expect(m.partials![0].palette).toBe(1);
     expect(m.backstitches![0].palette).toBe(1);
     expect(m.knots![0].palette).toBe(1);
+  });
+});
+
+const E = EMPTY;
+describe('unstitch, overrides, background', () => {
+  const entry = (code: string): PaletteEntry => ({
+    thread: { brand: 'DMC', code },
+    name: code,
+    rgb: [1, 2, 3],
+    symbol: code,
+  });
+  const chart = () => ({
+    width: 3,
+    height: 3,
+    // 0 = background on the border, 1 = centre
+    cells: Uint16Array.from([0, 0, 0, 0, 1, 0, 0, 0, 2]),
+    palette: [entry('a'), entry('b'), entry('c')],
+    knots: [{ x: 1, y: 1, palette: 0 }],
+  });
+
+  it('finds the colour covering the border', () => {
+    expect(dominantBorderColour(chart())).toBe(0);
+  });
+
+  it('unstitches a colour and removes its stitches from every layer', () => {
+    const u = unstitchColour(chart(), 0);
+    expect(Array.from(u.cells)).toEqual([E, E, E, E, 0, E, E, E, 1]);
+    expect(u.palette.map((p) => p.thread.code)).toEqual(['b', 'c']);
+    expect(u.knots).toEqual([]);
+    const viaEdits = applyEdits(chart(), [{ kind: 'unstitch', from: { brand: 'DMC', code: 'a' } }]);
+    expect(Array.from(viaEdits.cells)).toEqual(Array.from(u.cells));
+  });
+
+  it('applies overrides by thread key, adding and dropping palette entries', () => {
+    const ov = emptyOverrides(3, 3);
+    ov.cells.set(4, 'DMC:a'); // centre becomes background colour
+    ov.cells.set(0, null); // corner unstitched
+    ov.cells.set(8, 'DMC:z'); // new thread
+    ov.entries.set('DMC:z', { thread: { brand: 'DMC', code: 'z' }, name: 'z', rgb: [9, 9, 9] });
+    const out = applyOverrides(chart(), ov, () => '!');
+    // 'b' and 'c' are no longer used and drop out; 'z' is added with a fresh symbol.
+    expect(out.palette.map((p) => p.thread.code)).toEqual(['a', 'z']);
+    expect(out.palette[1].symbol).toBe('!');
+    expect(Array.from(out.cells)).toEqual([E, 0, 0, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it('ignores overrides made at another size', () => {
+    const ov = emptyOverrides(4, 3);
+    ov.cells.set(0, null);
+    const c = chart();
+    expect(applyOverrides(c, ov, () => '!')).toBe(c);
+  });
+
+  it('keys blends distinctly', () => {
+    const b = {
+      ...entry('a'),
+      blend: {
+        thread: { brand: 'DMC', code: 'b' },
+        name: 'b',
+        rgb: [0, 0, 0] as [number, number, number],
+      },
+    };
+    expect(paletteKey(b)).toBe('DMC:a+DMC:b');
+    expect(paletteKey(entry('a'))).toBe('DMC:a');
   });
 });

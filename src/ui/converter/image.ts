@@ -60,6 +60,7 @@ export function chartThumbnail(
   cells: Uint16Array,
   palette: PaletteEntry[],
   maxSide = 240,
+  fabric: readonly number[] = [255, 253, 249],
 ): string {
   const small = document.createElement('canvas');
   small.width = width;
@@ -68,7 +69,7 @@ export function chartThumbnail(
   const data = sctx.createImageData(width, height);
   for (let i = 0; i < cells.length; i++) {
     const c = cells[i];
-    const rgb = c === EMPTY ? [255, 253, 249] : palette[c].rgb;
+    const rgb = c === EMPTY ? fabric : palette[c].rgb;
     data.data.set([rgb[0], rgb[1], rgb[2], 255], i * 4);
   }
   sctx.putImageData(data, 0, 0);

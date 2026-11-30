@@ -101,6 +101,40 @@ describe('convertImage', () => {
     for (const p of r.palette) expect(['310', 'B5200']).toContain(p.thread.code);
   });
 
+  it('uses a two-thread blend for a colour between the available threads', () => {
+    const subset = DMC.filter((t) => ['310', 'B5200'].includes(t.code));
+    const grey = {
+      width: 4,
+      height: 4,
+      data: new Uint8ClampedArray(64).map((_, i) => (i % 4 === 3 ? 255 : 188)),
+    };
+    const settings = { ...base, maxColours: 1, width: 4, height: 4 };
+    const plain = convertImage(grey, settings, subset);
+    expect(plain.palette[0].blend).toBeUndefined();
+    const blended = convertImage(grey, { ...settings, blends: true }, subset);
+    const p = blended.palette[0];
+    expect(p.blend).toBeDefined();
+    expect([p.thread.code, p.blend!.thread.code].sort()).toEqual(['310', 'B5200']);
+    expect(p.name).toContain('+');
+  });
+
+  it('applies photo adjustments before matching', () => {
+    const subset = DMC.filter((t) => ['310', 'B5200'].includes(t.code));
+    const dark = {
+      width: 2,
+      height: 2,
+      data: new Uint8ClampedArray(16).map((_, i) => (i % 4 === 3 ? 255 : 60)),
+    };
+    const settings = { ...base, maxColours: 1, width: 2, height: 2 };
+    expect(convertImage(dark, settings, subset).palette[0].thread.code).toBe('310');
+    const lifted = convertImage(
+      dark,
+      { ...settings, adjust: { brightness: 0.8, contrast: 0, saturation: 0, gamma: 0 } },
+      subset,
+    );
+    expect(lifted.palette[0].thread.code).toBe('B5200');
+  });
+
   it('derives height from aspect ratio', () => {
     expect(heightForWidth(100, 400, 300)).toBe(75);
     expect(heightForWidth(1, 1000, 10)).toBe(1);

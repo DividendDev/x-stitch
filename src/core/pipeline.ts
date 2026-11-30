@@ -4,7 +4,9 @@ import { ditherFloydSteinberg } from './image/dither';
 import { cleanConfetti } from './image/confetti';
 import type { RasterImage } from './image/raster';
 import { kmeans } from './quantize/kmeans';
-import { nearestThread, PaletteMatcher } from './palette/snap';
+import { PaletteMatcher } from './palette/snap';
+import { choiceKey, chooseThread, type Choice } from './palette/blend';
+import { adjustImage, isIdentity, type Adjust } from './image/adjust';
 import { DMC, type Thread } from './palette/threads';
 import { countByColour } from './pattern/stats';
 import { assignSymbols } from './pattern/symbols';
@@ -18,6 +20,10 @@ export interface ConvertSettings {
   /** Largest same-colour cluster (in stitches) to dissolve; 0 = off. */
   confetti: number;
   seed: number;
+  /** Allow two-thread blends (one strand of each) when they match clearly better. */
+  blends?: boolean;
+  /** Photo adjustments applied before resizing. */
+  adjust?: Adjust;
 }
 
 export const DEFAULT_SETTINGS: Omit<ConvertSettings, 'width' | 'height'> = {
@@ -52,7 +58,8 @@ export function convertImage(
   const n = width * height;
 
   onStage?.('resize');
-  const linear = resizeAreaAverage(img, width, height);
+  const source = isIdentity(settings.adjust) ? img : adjustImage(img, settings.adjust!);
+  const linear = resizeAreaAverage(source, width, height);
   const lab = new Float32Array(n * 3);
   // 15-bit colour bins (5 bits/channel) for clustering; each bin keeps its mean Lab.
   const binIndex = new Int32Array(32768).fill(-1);
@@ -97,18 +104,18 @@ export function convertImage(
   const km = kmeans(points, binWeight, maxColours, settings.seed);
 
   onStage?.('match');
-  const chosen: Thread[] = [];
-  const chosenIdx = new Map<number, number>();
+  const chosen: Choice[] = [];
+  const chosenKeys = new Set<string>();
   for (let c = 0; c < km.k; c++) {
-    const { index } = nearestThread(
-      km.centroids[c * 3],
-      km.centroids[c * 3 + 1],
-      km.centroids[c * 3 + 2],
+    const choice = chooseThread(
+      [km.centroids[c * 3], km.centroids[c * 3 + 1], km.centroids[c * 3 + 2]],
       threads,
+      { blends: !!settings.blends },
     );
-    if (!chosenIdx.has(index)) {
-      chosenIdx.set(index, chosen.length);
-      chosen.push(threads[index]);
+    const key = choiceKey(choice);
+    if (!chosenKeys.has(key)) {
+      chosenKeys.add(key);
+      chosen.push(choice);
     }
   }
   const paletteLab = new Float64Array(chosen.length * 3);
@@ -146,12 +153,22 @@ export function convertImage(
   order.forEach((oldIdx, newIdx) => (remap[oldIdx] = newIdx));
   for (let p = 0; p < n; p++) cells[p] = remap[cells[p]];
   const symbols = assignSymbols(order.length);
-  const palette: PaletteEntry[] = order.map((i, k) => ({
-    thread: { brand: chosen[i].brand, code: chosen[i].code },
-    name: chosen[i].name,
-    rgb: [...chosen[i].rgb],
-    symbol: symbols[k],
-  }));
+  const palette: PaletteEntry[] = order.map((i, k) => {
+    const { thread, second, rgb } = chosen[i];
+    const entry: PaletteEntry = {
+      thread: { brand: thread.brand, code: thread.code },
+      name: second ? `${thread.name} + ${second.name}` : thread.name,
+      rgb: [rgb[0], rgb[1], rgb[2]],
+      symbol: symbols[k],
+    };
+    if (second)
+      entry.blend = {
+        thread: { brand: second.brand, code: second.code },
+        name: second.name,
+        rgb: [second.rgb[0], second.rgb[1], second.rgb[2]],
+      };
+    return entry;
+  });
   return { width, height, cells, palette, counts: order.map((i) => counts[i]) };
 }
 

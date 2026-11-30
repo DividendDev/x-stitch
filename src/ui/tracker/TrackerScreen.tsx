@@ -59,6 +59,7 @@ export function TrackerScreen({ id }: { id: string }) {
         palette: pattern.palette,
         done: state.done,
         parked: state.parked,
+        fabric: pattern.fabric?.rgb,
       };
       setLoaded({ pattern, state, model, sessions: progress.sessions ?? [] });
     })();

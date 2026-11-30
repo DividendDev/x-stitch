@@ -10,6 +10,8 @@ export interface RenderModel {
   /** Present in the tracker; absent in the converter preview. */
   done?: Uint8Array;
   parked?: ParkMarker[];
+  /** Bare fabric colour, shown in unstitched cells. */
+  fabric?: readonly [number, number, number];
 }
 
 export type DisplayMode = 'auto' | 'colour' | 'symbol';
@@ -34,6 +36,7 @@ interface Tile {
 
 const BG = '#e9e3d8';
 const FABRIC: RGB = [255, 253, 249];
+
 const DIM_TARGET: RGB = [236, 231, 223];
 const BUCKETS = [6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 /** Below this many device pixels per cell, draw the 1px-per-cell overview only. */
@@ -81,6 +84,7 @@ interface Swatch {
 export class PatternRenderer {
   private ctx: CanvasRenderingContext2D;
   private model: RenderModel | null = null;
+  private fabricPx = packABGR(FABRIC);
   private opts: RenderOptions = { mode: 'auto', focus: null };
   private view: Viewport = { scale: 1, x: 0, y: 0 };
   private cssW = 1;
@@ -219,6 +223,7 @@ export class PatternRenderer {
         ),
       };
     });
+    this.fabricPx = packABGR([...(m.fabric ?? FABRIC)] as RGB);
     // Variants: 0 solid, 1 pale, 2 solid dimmed, 3 pale dimmed.
     this.fillColours = new Uint32Array(this.swatches.length * 4);
     this.swatches.forEach((s, i) => {
@@ -232,7 +237,7 @@ export class PatternRenderer {
   private fillFor(i: number): number {
     const m = this.model!;
     const c = m.cells[i];
-    if (c === EMPTY || c >= this.swatches.length) return packABGR(FABRIC);
+    if (c === EMPTY || c >= this.swatches.length) return this.fabricPx;
     const pale = m.done ? !m.done[i] : this.opts.mode === 'symbol';
     const dim = this.opts.focus !== null && this.opts.focus !== c;
     return this.fillColours[c * 4 + (pale ? 1 : 0) + (dim ? 2 : 0)];

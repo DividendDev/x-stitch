@@ -1,3 +1,4 @@
+import { paletteKey } from '../../core/pattern/edits';
 import type { PaletteEntry } from '../../core/pattern/model';
 import { Icon } from '../components/Icon';
 import { Swatch } from '../components/controls';
@@ -12,6 +13,7 @@ export function KeyPanel({
   onSelect,
   onMergeStart,
   onReplace,
+  onUnstitch,
   onCancel,
 }: {
   palette: PaletteEntry[];
@@ -21,6 +23,7 @@ export function KeyPanel({
   onSelect(i: number): void;
   onMergeStart(): void;
   onReplace(): void;
+  onUnstitch(): void;
   onCancel(): void;
 }) {
   const eqBrand = useEquivalentBrand();
@@ -28,7 +31,7 @@ export function KeyPanel({
     <div className="key">
       <ul className={`key-list ${merging ? 'merging' : ''}`}>
         {palette.map((p, i) => (
-          <li key={`${p.thread.brand}:${p.thread.code}`}>
+          <li key={paletteKey(p)}>
             <button
               type="button"
               className={`key-row ${selected === i ? 'selected' : ''}`}
@@ -60,6 +63,14 @@ export function KeyPanel({
                     </button>
                     <button type="button" className="chip" onClick={onReplace}>
                       <Icon name="swap" size={18} /> Replace
+                    </button>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={onUnstitch}
+                      title="Leave these stitches out (bare fabric)"
+                    >
+                      <Icon name="hide" size={18} /> Unstitch
                     </button>
                   </>
                 )}

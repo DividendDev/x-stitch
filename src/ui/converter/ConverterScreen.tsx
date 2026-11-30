@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyEdits, type ColourEdit } from '../../core/pattern/edits';
-import { FABRIC_COUNTS, threadKey, type Pattern } from '../../core/pattern/model';
+import { NO_ADJUST, type Adjust } from '../../core/image/adjust';
+import {
+  applyEdits,
+  dominantBorderColour,
+  editRef,
+  paletteKey,
+  type ColourEdit,
+} from '../../core/pattern/edits';
+import {
+  DEFAULT_FABRIC,
+  FABRIC_COUNTS,
+  threadKey,
+  type Fabric,
+  type Pattern,
+} from '../../core/pattern/model';
+import type { Viewport } from '../../core/view/viewport';
 import { countByColour, finishedSizeCm } from '../../core/pattern/stats';
 import { DEFAULT_SETTINGS, heightForWidth, type ConvertResult } from '../../core/pipeline';
 import { savePattern, newId } from '../../storage/repo';
@@ -8,11 +22,14 @@ import { CancelledError, ConvertClient } from '../../workers/convertClient';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
 import { useThreadLibrary } from '../app/threads';
-import { PatternCanvas } from '../canvas/PatternCanvas';
+import { PatternCanvas, type PatternCanvasHandle } from '../canvas/PatternCanvas';
 import type { RenderOptions } from '../canvas/renderer';
 import { Field, IconButton, Segmented, Slider, Toggle } from '../components/controls';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
+import { AdjustPanel } from './AdjustPanel';
+import { CompareOverlay, type CompareOverlayHandle } from './CompareOverlay';
 import { Cropper } from './Cropper';
+import { FabricPicker } from './FabricPicker';
 import {
   chartThumbnail,
   cropPixels,
@@ -24,6 +41,15 @@ import {
 } from './image';
 import { KeyPanel } from './KeyPanel';
 import { ThreadPicker } from './ThreadPicker';
+import { saveOverrides, useChartEditor, type EditTool } from './useChartEditor';
+
+const TOOLS: { tool: EditTool; icon: IconName; label: string; key: string }[] = [
+  { tool: 'pan', icon: 'hand', label: 'Move', key: 'v' },
+  { tool: 'pencil', icon: 'pen', label: 'Pencil', key: 'b' },
+  { tool: 'eyedropper', icon: 'picker', label: 'Pick colour', key: 'i' },
+  { tool: 'eraser', icon: 'eraser', label: 'Eraser (unstitch)', key: 'e' },
+  { tool: 'fill', icon: 'bucket', label: 'Fill', key: 'g' },
+];
 
 type View = 'crop' | 'colour' | 'symbol';
 const MAX_SIDE = 400;
@@ -36,6 +62,10 @@ export function ConverterScreen() {
   const [maxColours, setMaxColours] = useState(DEFAULT_SETTINGS.maxColours);
   const [dither, setDither] = useState(DEFAULT_SETTINGS.dither);
   const [confetti, setConfetti] = useState(DEFAULT_SETTINGS.confetti);
+  const [adjust, setAdjust] = useState<Adjust>(NO_ADJUST);
+  const [blends, setBlends] = useState(false);
+  const [fabricColour, setFabricColour] = useState<Fabric>(DEFAULT_FABRIC);
+  const [compare, setCompare] = useState(false);
   const [edits, setEdits] = useState<ColourEdit[]>([]);
   const [view, setView] = useState<View>('colour');
   const [result, setResult] = useState<ConvertResult | null>(null);
@@ -62,6 +92,9 @@ export function ConverterScreen() {
     }));
   }, [lib, brandKey]);
   const clientRef = useRef<ConvertClient | null>(null);
+  const canvasRef = useRef<PatternCanvasHandle>(null);
+  const compareRef = useRef<CompareOverlayHandle>(null);
+  const viewRef = useRef<Viewport | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -98,6 +131,8 @@ export function ConverterScreen() {
             dither,
             confetti,
             seed: 1,
+            blends,
+            adjust,
           },
           threadList,
         )
@@ -112,16 +147,76 @@ export function ConverterScreen() {
         });
     }, 140);
     return () => clearTimeout(t);
-  }, [source, crop, w, h, maxColours, dither, confetti, threadList]);
+  }, [source, crop, w, h, maxColours, dither, confetti, threadList, blends, adjust]);
 
-  const chart = useMemo(() => (result ? applyEdits(result, edits) : null), [result, edits]);
+  const edited = useMemo(() => (result ? applyEdits(result, edits) : null), [result, edits]);
+  const editor = useChartEditor(edited, canvasRef, selected, setSelected);
+  const chart = editor.chart;
+  const model = useMemo(
+    () => (chart ? { ...chart, fabric: fabricColour.rgb } : null),
+    [chart, fabricColour],
+  );
+  const unstitched = edits.filter((e) => e.kind === 'unstitch');
+  const background = useMemo(() => (edited ? dominantBorderColour(edited) : null), [edited]);
+
+  // The original photo, cropped, for the before/after split.
+  const [cropUrl, setCropUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!compare || !source) return;
+    const r = cropPixels(source, crop);
+    const c = document.createElement('canvas');
+    c.width = r.w;
+    c.height = r.h;
+    c.getContext('2d')!.drawImage(source.canvas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    let url = '';
+    let live = true;
+    c.toBlob((b) => {
+      if (!b || !live) return;
+      url = URL.createObjectURL(b);
+      setCropUrl(url);
+    });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+      setCropUrl(null);
+    };
+  }, [compare, source, crop]);
+
+  // Keyboard: tool shortcuts and undo while editing.
+  useEffect(() => {
+    if (view === 'crop') return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.('input, textarea')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) editor.redo();
+        else editor.undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        editor.redo();
+        return;
+      }
+      if (mod || e.altKey) return;
+      const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
+      if (t) editor.setTool(t.tool);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, editor]);
   const counts = useMemo(
     () => (chart ? countByColour(chart.cells, chart.palette.length) : []),
     [chart],
   );
   const renderOptions = useMemo<RenderOptions>(
-    () => ({ mode: view === 'symbol' ? 'symbol' : 'colour', focus: selected }),
-    [view, selected],
+    // Painting with a thread shouldn't fade the rest of the chart.
+    () => ({
+      mode: view === 'symbol' ? 'symbol' : 'colour',
+      focus: editor.tool === 'pan' ? selected : null,
+    }),
+    [view, selected, editor.tool],
   );
 
   const pickFile = async (file: File | undefined) => {
@@ -131,6 +226,7 @@ export function ConverterScreen() {
       setSource(src);
       setCrop(FULL_CROP);
       setEdits([]);
+      editor.clear();
       setSelected(null);
       setResult(null);
       setTitle((t) => t || src.name);
@@ -143,9 +239,12 @@ export function ConverterScreen() {
   const onSelect = (i: number) => {
     if (!chart) return;
     if (merging && selected !== null && selected !== i) {
-      const from = chart.palette[selected].thread;
-      const into = chart.palette[i].thread;
-      setEdits((e) => [...e, { kind: 'merge', from, into }]);
+      const from = editRef(chart.palette[selected]);
+      const into = editRef(chart.palette[i]);
+      setEdits((e) => [
+        ...e,
+        { kind: 'merge', ...from, into: into.from, intoBlend: into.fromBlend },
+      ]);
       setMerging(false);
       setSelected(null);
       return;
@@ -164,14 +263,33 @@ export function ConverterScreen() {
       width: chart.width,
       height: chart.height,
       fabricCount: fabric,
+      fabric: fabricColour,
       palette: chart.palette,
       cells: chart.cells,
       source: {
         kind: 'image',
         name: source.name,
-        settings: { crop, width: w, maxColours, dither, confetti, edits, brands: activeBrands },
+        settings: {
+          crop,
+          width: w,
+          maxColours,
+          dither,
+          confetti,
+          edits,
+          brands: activeBrands,
+          blends,
+          adjust,
+          overrides: saveOverrides(editor.overrides),
+        },
       },
-      thumbnail: chartThumbnail(chart.width, chart.height, chart.cells, chart.palette),
+      thumbnail: chartThumbnail(
+        chart.width,
+        chart.height,
+        chart.cells,
+        chart.palette,
+        240,
+        fabricColour.rgb,
+      ),
       createdAt: now,
       updatedAt: now,
     };
@@ -195,6 +313,10 @@ export function ConverterScreen() {
     confetti,
     edits,
     activeBrands,
+    fabricColour,
+    blends,
+    adjust,
+    editor.overrides,
   ]);
 
   const size = finishedSizeCm(w, h, fabric);
@@ -269,8 +391,45 @@ export function ConverterScreen() {
                   { value: 'symbol', label: <Icon name="symbol" size={20} />, title: 'Symbols' },
                 ]}
               />
+              {view !== 'crop' && (
+                <button
+                  type="button"
+                  className={`chip compare-toggle ${compare ? 'on' : ''}`}
+                  aria-pressed={compare}
+                  onClick={() => setCompare((c) => !c)}
+                  title="Compare with the original photo"
+                >
+                  <Icon name="compare" size={18} /> Compare
+                </button>
+              )}
               {busy && <span className="spinner" aria-label="Working" />}
             </div>
+            {view !== 'crop' && chart && (
+              <div className="tool-rail" role="toolbar" aria-label="Edit tools">
+                {TOOLS.map((t) => (
+                  <IconButton
+                    key={t.tool}
+                    icon={t.icon}
+                    label={`${t.label} (${t.key.toUpperCase()})`}
+                    active={editor.tool === t.tool}
+                    onClick={() => editor.setTool(t.tool)}
+                  />
+                ))}
+                <span className="tool-sep" />
+                <IconButton
+                  icon="undo"
+                  label="Undo edit"
+                  onClick={editor.undo}
+                  disabled={!editor.canUndo || editor.hiddenEdits}
+                />
+                <IconButton
+                  icon="redo"
+                  label="Redo edit"
+                  onClick={editor.redo}
+                  disabled={!editor.canRedo || editor.hiddenEdits}
+                />
+              </div>
+            )}
             {view === 'crop' ? (
               <Cropper
                 url={source.url}
@@ -278,8 +437,36 @@ export function ConverterScreen() {
                 crop={crop}
                 onChange={setCrop}
               />
-            ) : chart ? (
-              <PatternCanvas model={chart} options={renderOptions} />
+            ) : model ? (
+              <>
+                <PatternCanvas
+                  ref={canvasRef}
+                  model={model}
+                  options={renderOptions}
+                  marking={editor.hiddenEdits ? null : editor.handlers}
+                  fingerMarking
+                  className={`tool-${editor.tool}`}
+                  onView={(v) => {
+                    viewRef.current = v;
+                    compareRef.current?.setView(v);
+                  }}
+                />
+                {compare && cropUrl && (
+                  <CompareOverlay
+                    ref={compareRef}
+                    url={cropUrl}
+                    width={model.width}
+                    height={model.height}
+                    view={viewRef.current}
+                  />
+                )}
+                {editor.tool !== 'pan' &&
+                  editor.tool !== 'eraser' &&
+                  selected === null &&
+                  !editor.hiddenEdits && (
+                    <p className="stage-hint">Pick a thread from the list to paint with</p>
+                  )}
+              </>
             ) : (
               <div className="stage-empty">
                 <span className="spinner" />
@@ -355,18 +542,96 @@ export function ConverterScreen() {
               <span className="field-label">Dither</span>
               <Toggle label="Dither" checked={dither} onChange={setDither} />
             </div>
+            <div className="field row">
+              <span
+                className="field-label"
+                title="Mix two threads (one strand each) where that matches better"
+              >
+                Allow blends
+              </span>
+              <Toggle label="Allow blends" checked={blends} onChange={setBlends} />
+            </div>
+            <Field label="Fabric colour" value={fabricColour.name}>
+              <FabricPicker value={fabricColour} onChange={setFabricColour} />
+            </Field>
+            <AdjustPanel value={adjust} onChange={setAdjust} />
             {error && <p className="error">{error}</p>}
 
             {chart && (
               <>
                 <div className="panel-head">
                   <span className="field-label">Threads</span>
-                  {edits.length > 0 && (
-                    <button type="button" className="chip" onClick={() => setEdits([])}>
+                  {background !== null && (
+                    <button
+                      type="button"
+                      className="chip"
+                      title="Leave the colour around the edge unstitched"
+                      onClick={() => {
+                        setEdits((e) => [
+                          ...e,
+                          { kind: 'unstitch', ...editRef(edited!.palette[background]) },
+                        ]);
+                        setSelected(null);
+                      }}
+                    >
+                      <Icon name="hide" size={18} /> Background
+                    </button>
+                  )}
+                  {(edits.length > 0 || editor.editCount > 0) && (
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        setEdits([]);
+                        editor.clear();
+                      }}
+                    >
                       <Icon name="refresh" size={18} /> Reset
                     </button>
                   )}
                 </div>
+                {editor.hiddenEdits && (
+                  <div className="notice">
+                    <span>
+                      {editor.editCount} hand edits were made at {editor.overrides.width} ×{' '}
+                      {editor.overrides.height} and are hidden.
+                    </span>
+                    <div className="chips">
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => setWidth(editor.overrides.width)}
+                      >
+                        Back to {editor.overrides.width} wide
+                      </button>
+                      <button type="button" className="chip danger" onClick={editor.clear}>
+                        Discard edits
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {unstitched.length > 0 && (
+                  <div className="chips unstitched" aria-label="Unstitched threads">
+                    <span className="field-label">Unstitched</span>
+                    {unstitched.map((e) => {
+                      const key = `${threadKey(e.from)}${e.fromBlend ? '+' + threadKey(e.fromBlend) : ''}`;
+                      const applies = result?.palette.some((p) => paletteKey(p) === key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`chip ${applies ? '' : 'stale'}`}
+                          title={applies ? 'Stitch again' : 'Not in this conversion; tap to remove'}
+                          onClick={() => setEdits((all) => all.filter((x) => x !== e))}
+                        >
+                          <Icon name="undo" size={16} />
+                          {e.from.brand === 'DMC' ? e.from.code : `${e.from.brand} ${e.from.code}`}
+                          {e.fromBlend ? ` + ${e.fromBlend.code}` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <KeyPanel
                   palette={chart.palette}
                   counts={counts}
@@ -375,6 +640,14 @@ export function ConverterScreen() {
                   onSelect={onSelect}
                   onMergeStart={() => setMerging(true)}
                   onReplace={() => setPicking(true)}
+                  onUnstitch={() => {
+                    if (selected === null) return;
+                    setEdits((e) => [
+                      ...e,
+                      { kind: 'unstitch', ...editRef(chart.palette[selected]) },
+                    ]);
+                    setSelected(null);
+                  }}
                   onCancel={() => setMerging(false)}
                 />
               </>
@@ -394,13 +667,13 @@ export function ConverterScreen() {
               ...e,
               {
                 kind: 'replace',
-                from: selectedEntry.thread,
+                ...editRef(selectedEntry),
                 to: { brand: t.brand, code: t.code, name: t.name, rgb: t.rgb },
               },
             ]);
             setPicking(false);
             // Keep the replaced entry selected (merging into an existing thread removes it).
-            const exists = chart!.palette.some((p) => threadKey(p.thread) === threadKey(t));
+            const exists = chart!.palette.some((p) => paletteKey(p) === threadKey(t));
             if (exists) setSelected(null);
           }}
         />

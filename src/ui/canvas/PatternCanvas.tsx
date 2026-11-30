@@ -31,6 +31,7 @@ export interface PatternCanvasHandle {
   overlayChanged(): void;
   paletteChanged(): void;
   hoveredCell(): Cell | null;
+  view(): Viewport;
 }
 
 interface Props {
@@ -41,10 +42,12 @@ interface Props {
   className?: string;
   /** Called (throttled to frames) when the zoom level changes. */
   onScale?(scale: number): void;
+  /** Called whenever the view moves (pan or zoom). */
+  onView?(view: Viewport): void;
 }
 
 export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function PatternCanvas(
-  { model, options, marking, fingerMarking = false, className, onScale },
+  { model, options, marking, fingerMarking = false, className, onScale, onView },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -55,8 +58,8 @@ export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function Pat
   const modelRef = useRef(model);
   const fittedFor = useRef<string>('');
   const hoverRef = useRef<Cell | null>(null);
-  const live = useRef({ marking, fingerMarking, onScale });
-  live.current = { marking, fingerMarking, onScale };
+  const live = useRef({ marking, fingerMarking, onScale, onView });
+  live.current = { marking, fingerMarking, onScale, onView };
 
   const apply = (v: Viewport) => {
     const m = modelRef.current;
@@ -66,6 +69,7 @@ export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function Pat
     viewRef.current = next;
     rendererRef.current?.setViewport(next);
     if (scaleChanged) live.current.onScale?.(next.scale);
+    live.current.onView?.(next);
   };
   const fit = () => {
     const m = modelRef.current;
@@ -83,6 +87,7 @@ export const PatternCanvas = forwardRef<PatternCanvasHandle, Props>(function Pat
     overlayChanged: () => rendererRef.current?.overlayChanged(),
     paletteChanged: () => rendererRef.current?.paletteChanged(),
     hoveredCell: () => hoverRef.current,
+    view: () => viewRef.current,
   }));
 
   // Renderer + input lifetime.
