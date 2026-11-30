@@ -41,6 +41,7 @@ import {
   type SourceImage,
 } from './image';
 import { KeyPanel } from './KeyPanel';
+import { SYMBOLS } from '../../core/pattern/symbols';
 import { ThreadPicker } from './ThreadPicker';
 import { saveOverrides, useChartEditor, type EditTool } from './useChartEditor';
 
@@ -54,6 +55,8 @@ const TOOLS: { tool: EditTool; icon: IconName; label: string; key: string }[] = 
 
 type View = 'crop' | 'colour' | 'symbol';
 const MAX_SIDE = 400;
+/** Choices for the top of the colour slider. */
+const COLOUR_LIMITS = [60, 120, 200] as const;
 
 export function ConverterScreen() {
   const [source, setSource] = useState<SourceImage | null>(null);
@@ -84,6 +87,11 @@ export function ConverterScreen() {
   const brandKey = activeBrands.join('|');
   const stash = useStash();
   const [ownedOnly, setOwnedOnly] = useSetting('convertOwnedOnly', false);
+  const [colourLimit, setColourLimit] = useSetting<number>('colourLimit', COLOUR_LIMITS[0]);
+  const chooseColourLimit = (limit: number) => {
+    setColourLimit(limit);
+    if (maxColours > limit) setMaxColours(limit);
+  };
   // Owned threads in the chosen brands; "Only threads I own" needs at least two.
   const ownedKey = useMemo(() => {
     const ids = brandKey ? brandKey.split('|') : ['DMC'];
@@ -516,11 +524,26 @@ export function ConverterScreen() {
             >
               <Slider
                 label="Maximum colours"
-                value={maxColours}
+                value={Math.min(maxColours, colourLimit)}
                 min={2}
-                max={60}
+                max={colourLimit}
                 onChange={setMaxColours}
               />
+              <div className="limit-row">
+                <span className="muted">Slider up to</span>
+                <Segmented<number>
+                  label="Colour limit"
+                  value={colourLimit}
+                  options={COLOUR_LIMITS.map((v) => ({ value: v, label: v }))}
+                  onChange={chooseColourLimit}
+                />
+              </div>
+              {maxColours > 60 && (
+                <p className="muted hint">
+                  Over 60 colours means many skeins to buy; past {SYMBOLS.length} the chart uses
+                  numbers as symbols.
+                </p>
+              )}
             </Field>
             {convertibleBrands.length > 1 && (
               <Field label="Thread brands">
