@@ -666,3 +666,155 @@ button:disabled {
     border-top: 1px solid var(--line);
   }
 }
+
+/* ---- Tracker ------------------------------------------------------------ */
+
+.progress-pill {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 4px;
+  flex: none;
+}
+
+.progress-track {
+  height: 3px;
+  background: var(--line);
+  flex: none;
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  background: var(--sage);
+  transition: width 0.2s;
+}
+
+.tracker-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 320px;
+}
+
+.pattern-canvas.tool-park {
+  cursor: crosshair;
+}
+
+.drawer {
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  padding: 6px 8px calc(12px + var(--sab));
+  -webkit-overflow-scrolling: touch;
+}
+
+.drawer-handle {
+  display: none;
+}
+
+.drawer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.drawer-row {
+  width: 100%;
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.drawer-row:hover {
+  background: var(--surface-2);
+}
+
+.drawer-row.selected {
+  background: var(--accent-soft);
+}
+
+.drawer-row.complete {
+  opacity: 0.55;
+}
+
+.drawer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drawer-line {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+}
+
+.drawer-left {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 44px;
+  text-align: right;
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (orientation: portrait), (max-width: 760px) {
+  .tracker-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr minmax(0, 34%);
+  }
+  .tracker-body.drawer-closed {
+    grid-template-rows: 1fr 28px;
+  }
+  .drawer {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-top: 0;
+    position: relative;
+  }
+  .drawer-handle {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 28px;
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 1;
+  }
+  .drawer-handle span {
+    width: 44px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--line);
+  }
+  .drawer-closed .drawer {
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar h1 {
+    display: none;
+  }
+}

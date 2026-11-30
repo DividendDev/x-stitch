@@ -348,7 +348,7 @@ export class PatternRenderer {
   private drawOverlays(ctx: CanvasRenderingContext2D, s: number, ox: number, oy: number) {
     const m = this.model!;
     if (m.parked?.length) {
-      const r = Math.max(4 * this.dpr, s * 0.32);
+      const r = Math.max(7 * this.dpr, s * 0.36);
       for (const p of m.parked) {
         const cx = ox + (p.x + 0.5) * s;
         const cy = oy + (p.y + 0.5) * s;

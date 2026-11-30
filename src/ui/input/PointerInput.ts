@@ -119,7 +119,11 @@ export class PointerInput {
     const type = e.pointerType;
 
     if (type === 'touch' && this.penDown) return; // palm
-    this.el.setPointerCapture?.(e.pointerId);
+    try {
+      this.el.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic or already-released pointers cannot be captured; tracking still works.
+    }
     this.pointers.set(e.pointerId, { type, ...p });
     e.preventDefault();
 
@@ -180,7 +184,8 @@ export class PointerInput {
           clearTimeout(this.longPressTimer);
         }
         // Use coalesced samples so fast pen strokes don't skip cells.
-        for (const ce of e.getCoalescedEvents?.() ?? [e]) {
+        const coalesced = e.getCoalescedEvents?.();
+        for (const ce of coalesced && coalesced.length ? coalesced : [e]) {
           const q = this.local(ce);
           this.h.markMove(q.x, q.y);
         }
