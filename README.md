@@ -57,10 +57,44 @@ GitHub Pages with the base path `/<repo-name>/`.
 On the iPad open that URL in Safari → Share → **Add to Home Screen**. On Windows open it in
 Chrome/Edge → install icon in the address bar.
 
+## Using it
+
+| Action                  | Apple Pencil / touch | Mouse / keyboard                      |
+| ----------------------- | -------------------- | ------------------------------------- |
+| Mark / unmark stitch    | Pencil tap           | Left click                            |
+| Mark a run              | Pencil drag          | Left drag                             |
+| Fill same-colour region | Pencil long-press    | Shift+click                           |
+| Pan                     | One finger           | Middle/right drag, Space+drag         |
+| Zoom                    | Pinch                | Wheel (around cursor), `+` / `-`      |
+| Fit to screen           | Fit button           | `0`                                   |
+| Undo / redo             | Buttons              | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z)        |
+| Focus colour            | Tap a thread         | `F` (colour under cursor), Esc clears |
+| Parking marker          | Flag tool, then tap  | `P` toggles the tool                  |
+
+Fingers never mark unless **Settings → Finger marks stitches** is on (for use
+without a Pencil); then one finger marks and two fingers pan/zoom.
+
+A stroke that starts on a stitched cell unmarks along its path; one that starts on
+an unstitched cell marks. With a focus colour set, only that colour is marked.
+
+PDF export (tracker printer button, or library card menu → PDF): cover with
+preview and page map, key with DMC codes, names, stitch counts and skeins
+(2 strands, 8 m skeins, 20 % allowance), then A4 chart pages, 60 × 84 stitches
+each, with 10 × 10 grid lines, 2 overlapping rows/columns shaded, and centre
+arrows.
+
+## Offline and updates
+
+The service worker precaches the whole app (including the conversion worker and the
+PDF library) on first load, so it works with no network afterwards. When a new
+version is deployed an **Update** button appears; tapping it reloads into the new
+version. Patterns and progress are never touched by updates.
+
 ## Data
 
 - `src/data/dmc.json` — DMC stranded cotton palette (code, name, approximate sRGB). RGB
   values are the commonly published screen approximations; check against a physical
   shade card for critical matches. Codes 3880–3895 are not included yet.
 - Backups: Library → backup button saves a JSON file with every pattern and its progress.
-  Restore merges by pattern id.
+  Restore merges by pattern id; for each pattern the newer copy (and newer progress) wins,
+  so restoring an old backup never discards newer stitching.

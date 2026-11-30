@@ -24,6 +24,31 @@ describe('paginate', () => {
     expect(r.pages[0].x1 - r.pages[1].x0).toBe(3);
   });
 
+  it('balances page spans instead of leaving a sliver page', () => {
+    const r = paginate(120, 90, 60, 84, 2);
+    expect(r.cols).toBe(3);
+    expect(r.rows).toBe(2);
+    expect(r.pages.slice(0, 3).map((p) => [p.x0, p.x1])).toEqual([
+      [0, 42],
+      [40, 82],
+      [80, 120],
+    ]);
+    expect([r.pages[0].y1, r.pages[3].y0, r.pages[3].y1]).toEqual([46, 44, 90]);
+  });
+
+  it('never exceeds the page size and always reaches the edge', () => {
+    for (let w = 1; w <= 400; w += 7) {
+      const r = paginate(w, w, 60, 84, 2);
+      for (const p of r.pages) {
+        expect(p.x1 - p.x0).toBeLessThanOrEqual(60);
+        expect(p.y1 - p.y0).toBeLessThanOrEqual(84);
+        if (r.cols > 1) expect(p.x1 - p.x0).toBeGreaterThan(30);
+      }
+      expect(Math.max(...r.pages.map((p) => p.x1))).toBe(w);
+      expect(Math.max(...r.pages.map((p) => p.y1))).toBe(w);
+    }
+  });
+
   it('rejects overlap ≥ page size', () => {
     expect(() => paginate(10, 10, 3, 5, 3)).toThrow();
   });

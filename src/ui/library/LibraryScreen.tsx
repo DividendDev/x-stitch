@@ -3,6 +3,7 @@ import type { Pattern, Progress } from '../../core/pattern/model';
 import { stitchCount } from '../../core/pattern/stats';
 import { backupDue, exportBackup, importBackup } from '../../storage/backup';
 import { deletePattern, listPatterns, savePattern } from '../../storage/repo';
+import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
 import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
@@ -183,6 +184,22 @@ export function LibraryScreen() {
               onClick={() => navigate({ name: 'pattern', id: menuFor.pattern.id })}
             >
               <Icon name="stitch" /> Open
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const item = menuFor;
+                setMenuFor(null);
+                setToast('Preparing PDF…');
+                try {
+                  if (await exportPdf(item.pattern)) setToast('PDF ready');
+                  else setToast(null);
+                } catch (e) {
+                  setToast(`PDF failed: ${(e as Error).message}`);
+                }
+              }}
+            >
+              <Icon name="printer" /> PDF
             </button>
             <button
               type="button"

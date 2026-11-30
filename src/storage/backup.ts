@@ -1,12 +1,9 @@
 import { decodeBackup, encodeBackup } from '../core/backup/codec';
 import { db } from './db';
 import { getSetting, setSetting } from './repo';
+import { deliverFile } from '../export/deliver';
 
 export const BACKUP_INTERVAL_MS = 14 * 24 * 60 * 60 * 1000;
-
-function isTouchDevice() {
-  return navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches;
-}
 
 /**
  * Save every pattern and its progress as one JSON file. On iPad this opens the
@@ -19,29 +16,9 @@ export async function exportBackup(): Promise<boolean> {
   const name = `x-stitch-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([json], name, { type: 'application/json' });
 
-  if (isTouchDevice() && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return false;
-      throw e;
-    }
-  } else {
-    downloadBlob(file, name);
-  }
+  if (!(await deliverFile(file))) return false;
   await setSetting('lastBackupAt', Date.now());
   return true;
-}
-
-export function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export interface RestoreReport {

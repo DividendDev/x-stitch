@@ -10,6 +10,7 @@ import {
   type StitchChange,
 } from '../../core/progress/tracker';
 import { getPattern, getProgress, saveProgress } from '../../storage/repo';
+import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
 import {
@@ -78,6 +79,7 @@ function Tracker({ pattern, state, model }: Loaded) {
   const [fingerMarking, setFingerMarking] = useSetting('fingerMarking', false);
   const [displayMode, setDisplayMode] = useSetting<DisplayMode>('displayMode', 'auto');
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   // --- autosave: every committed change is written; writes are coalesced. ---
   const saving = useRef<Promise<unknown> | null>(null);
@@ -307,6 +309,19 @@ function Tracker({ pattern, state, model }: Loaded) {
           onClick={toggleFocus}
         />
         <IconButton icon="fit" label="Fit (0)" onClick={() => canvasRef.current?.fit()} />
+        <IconButton
+          icon="printer"
+          label="Export PDF"
+          disabled={exporting}
+          onClick={async () => {
+            setExporting(true);
+            try {
+              await exportPdf(pattern);
+            } finally {
+              setExporting(false);
+            }
+          }}
+        />
         <IconButton icon="sliders" label="Settings" onClick={() => setSettingsOpen(true)} />
       </header>
       <div className="progress-track">
