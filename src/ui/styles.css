@@ -1708,7 +1708,7 @@ button:disabled {
 .infotip-btn::after {
   content: '';
   position: absolute;
-  inset: -12px;
+  inset: -7px;
 }
 
 .infotip-btn:hover,
@@ -1815,4 +1815,9 @@ button:disabled {
 
 .quality-fix {
   color: var(--muted);
+}
+
+/* A hover tip is look-only, so it never blocks the control beneath it. */
+.infotip-bubble.hover {
+  pointer-events: none;
 }

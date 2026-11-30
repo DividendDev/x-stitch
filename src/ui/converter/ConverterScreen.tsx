@@ -198,7 +198,17 @@ export function ConverterScreen() {
     [chart, fabricColour],
   );
   const unstitched = edits.filter((e) => e.kind === 'unstitch');
-  const background = useMemo(() => (edited ? dominantBorderColour(edited) : null), [edited]);
+  // The background is judged on the conversion itself, not the edited chart: once it is
+  // unstitched the next edge colour must not take its place.
+  const background = useMemo(() => {
+    const i = result ? dominantBorderColour(result) : null;
+    return i === null ? null : result!.palette[i];
+  }, [result]);
+  const unstitchKey = (e: (typeof unstitched)[number]) =>
+    `${threadKey(e.from)}${e.fromBlend ? '+' + threadKey(e.fromBlend) : ''}`;
+  const backgroundEdit = background
+    ? unstitched.find((e) => unstitchKey(e) === paletteKey(background))
+    : undefined;
 
   // The original photo, cropped, for the before/after split.
   const [cropUrl, setCropUrl] = useState<string | null>(null);
@@ -668,16 +678,22 @@ export function ConverterScreen() {
                       the colour around the edge unstitched, letting the fabric show.
                     </InfoTip>
                   </span>
-                  {background !== null && (
+                  {background && (
                     <button
                       type="button"
-                      className="chip"
-                      title="Leave the colour around the edge unstitched"
+                      className={`chip ${backgroundEdit ? 'on' : ''}`}
+                      aria-pressed={!!backgroundEdit}
+                      title={
+                        backgroundEdit
+                          ? 'Stitch the background again'
+                          : 'Leave the colour around the edge unstitched'
+                      }
                       onClick={() => {
-                        setEdits((e) => [
-                          ...e,
-                          { kind: 'unstitch', ...editRef(edited!.palette[background]) },
-                        ]);
+                        setEdits((all) =>
+                          backgroundEdit
+                            ? all.filter((x) => x !== backgroundEdit)
+                            : [...all, { kind: 'unstitch', ...editRef(background) }],
+                        );
                         setSelected(null);
                       }}
                     >
@@ -721,7 +737,7 @@ export function ConverterScreen() {
                   <div className="chips unstitched" aria-label="Unstitched threads">
                     <span className="field-label">Unstitched</span>
                     {unstitched.map((e) => {
-                      const key = `${threadKey(e.from)}${e.fromBlend ? '+' + threadKey(e.fromBlend) : ''}`;
+                      const key = unstitchKey(e);
                       const applies = result?.palette.some((p) => paletteKey(p) === key);
                       return (
                         <button
