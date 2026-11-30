@@ -209,5 +209,19 @@ export function useChartEditor<T extends Chart>(
       history.current.clear();
       setOverrides(emptyOverrides(0, 0));
     },
+    /** Bring back hand edits saved with a pattern. */
+    restore(saved: SavedOverrides | undefined) {
+      history.current.clear();
+      setOverrides(
+        saved
+          ? {
+              width: saved.width,
+              height: saved.height,
+              cells: new Map(saved.cells),
+              entries: new Map(saved.entries),
+            }
+          : emptyOverrides(0, 0),
+      );
+    },
   };
 }

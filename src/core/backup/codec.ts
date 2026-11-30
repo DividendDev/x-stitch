@@ -13,6 +13,7 @@ export interface EncodedPhoto {
   percent: number;
   type: string;
   data: string;
+  role?: 'source';
 }
 
 export interface Backup {

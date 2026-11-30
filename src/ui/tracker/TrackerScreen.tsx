@@ -70,6 +70,8 @@ export function TrackerScreen({ id }: { id: string }) {
       const pattern = await getPattern(id);
       if (!live) return;
       if (!pattern) return navigate({ name: 'library' }, true);
+      // A draft isn't finished yet: it opens in the converter.
+      if (pattern.draft) return navigate({ name: 'edit', id: pattern.id }, true);
       const [progress, saved] = await Promise.all([getProgress(pattern), getHistory(pattern.id)]);
       if (!live) return;
       const state = new ProgressState(

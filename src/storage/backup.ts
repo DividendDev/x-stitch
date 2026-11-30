@@ -20,7 +20,10 @@ export function decodePhoto(p: EncodedPhoto): ProgressPhoto {
 /** The whole library as backup JSON. */
 export async function backupJson(includePhotos: boolean): Promise<string> {
   const c = await loadContent();
-  const photos = includePhotos ? await Promise.all(c.photos.map(encodePhoto)) : [];
+  // Pictures patterns were made from always go, so patterns stay editable after a restore.
+  const photos = await Promise.all(
+    c.photos.filter((p) => includePhotos || p.role === 'source').map(encodePhoto),
+  );
   return encodeBackup({ ...c, photos });
 }
 

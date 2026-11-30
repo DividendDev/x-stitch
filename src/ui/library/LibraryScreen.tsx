@@ -227,7 +227,10 @@ export function LibraryScreen() {
             const pct = it.total ? (100 * (it.progress?.doneCount ?? 0)) / it.total : 0;
             return (
               <li key={it.pattern.id} className="card">
-                <a className="card-link" href={`#/p/${it.pattern.id}`}>
+                <a
+                  className="card-link"
+                  href={it.pattern.draft ? `#/edit/${it.pattern.id}` : `#/p/${it.pattern.id}`}
+                >
                   <div className="thumb">
                     {it.pattern.thumbnail && <img src={it.pattern.thumbnail} alt="" />}
                   </div>
@@ -238,14 +241,21 @@ export function LibraryScreen() {
                       <Icon name="droplet" size={14} />
                     </span>
                   </div>
-                  <div className="card-progress">
-                    <div className="bar">
-                      <span style={{ width: `${pct}%`, background: 'var(--sage)' }} />
+                  {it.pattern.draft ? (
+                    <div className="card-progress">
+                      <span className="draft-badge">Draft</span>
+                      <span className="muted">Tap to finish</span>
                     </div>
-                    <span className="muted">
-                      {pct >= 99.95 ? 100 : pct.toFixed(pct < 10 ? 1 : 0)}%
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="card-progress">
+                      <div className="bar">
+                        <span style={{ width: `${pct}%`, background: 'var(--sage)' }} />
+                      </div>
+                      <span className="muted">
+                        {pct >= 99.95 ? 100 : pct.toFixed(pct < 10 ? 1 : 0)}%
+                      </span>
+                    </div>
+                  )}
                 </a>
                 <IconButton
                   icon="more"
@@ -281,12 +291,22 @@ export function LibraryScreen() {
       {menuFor && (
         <Sheet title={menuFor.pattern.title} onClose={() => setMenuFor(null)}>
           <div className="menu">
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'pattern', id: menuFor.pattern.id })}
-            >
-              <Icon name="stitch" /> Open
-            </button>
+            {!menuFor.pattern.draft && (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'pattern', id: menuFor.pattern.id })}
+              >
+                <Icon name="stitch" /> Open
+              </button>
+            )}
+            {(menuFor.pattern.draft || menuFor.pattern.source.kind === 'image') && (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'edit', id: menuFor.pattern.id })}
+              >
+                <Icon name="sliders" /> {menuFor.pattern.draft ? 'Finish draft' : 'Edit pattern'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -378,11 +398,13 @@ export function LibraryScreen() {
 
       {statsOpen && items && (
         <LibraryStatsSheet
-          patterns={items.map((it) => ({
-            total: it.total,
-            done: it.progress?.doneCount ?? 0,
-            sessions: it.progress?.sessions ?? [],
-          }))}
+          patterns={items
+            .filter((it) => !it.pattern.draft)
+            .map((it) => ({
+              total: it.total,
+              done: it.progress?.doneCount ?? 0,
+              sessions: it.progress?.sessions ?? [],
+            }))}
           onClose={() => setStatsOpen(false)}
         />
       )}

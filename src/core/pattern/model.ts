@@ -90,6 +90,8 @@ export interface Pattern {
   fabric?: Fabric;
   source: { kind: PatternSourceKind; name?: string; settings?: unknown };
   thumbnail?: string;
+  /** Saved from the converter to finish later: opens there, not in the tracker. */
+  draft?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -169,6 +171,12 @@ export interface ProgressPhoto {
   percent: number;
   type: string;
   data: Blob;
+  /**
+   * 'source': the picture the pattern was made from, kept so it can be edited
+   * again. Stored with the photos so backups and sync carry it, but not shown
+   * among them.
+   */
+  role?: 'source';
 }
 
 /** Record of a deletion, so sync can propagate it. key = 'pattern:<id>' | 'photo:<id>' | ... */

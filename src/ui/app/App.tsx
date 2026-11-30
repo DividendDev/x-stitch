@@ -23,7 +23,9 @@ export function App() {
   return (
     <>
       {route.name === 'new' ? (
-        <ConverterScreen />
+        <ConverterScreen key="new" />
+      ) : route.name === 'edit' ? (
+        <ConverterScreen key={route.id} editId={route.id} />
       ) : route.name === 'threads' ? (
         <ThreadsScreen />
       ) : route.name === 'pattern' ? (

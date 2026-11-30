@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { NO_ADJUST, type Adjust } from '../../core/image/adjust';
 import {
   applyEdits,
@@ -13,11 +13,21 @@ import {
   threadKey,
   type Fabric,
   type Pattern,
+  type Progress,
 } from '../../core/pattern/model';
+import { carryProgress } from '../../core/progress/carry';
 import type { Viewport } from '../../core/view/viewport';
 import { countByColour, finishedSizeCm } from '../../core/pattern/stats';
 import { DEFAULT_SETTINGS, heightForWidth, type ConvertResult } from '../../core/pipeline';
-import { savePattern, newId } from '../../storage/repo';
+import {
+  getPattern,
+  getProgress,
+  getSetting,
+  getSourceImage,
+  newId,
+  saveConverted,
+} from '../../storage/repo';
+import { Sheet } from '../components/Sheet';
 import { CancelledError, ConvertClient } from '../../workers/convertClient';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
@@ -35,8 +45,10 @@ import {
   chartThumbnail,
   cropPixels,
   cropRaster,
+  encodeSource,
   FULL_CROP,
   loadImageFile,
+  loadStoredImage,
   type Crop,
   type SourceImage,
 } from './image';
@@ -47,7 +59,12 @@ import { QualityCard, type QualityHighlight } from '../components/QualityCard';
 import { checkQuality, colourMask, loneStitchMask } from '../../core/pattern/quality';
 import { SYMBOLS } from '../../core/pattern/symbols';
 import { ThreadPicker } from './ThreadPicker';
-import { saveOverrides, useChartEditor, type EditTool } from './useChartEditor';
+import {
+  saveOverrides,
+  useChartEditor,
+  type EditTool,
+  type SavedOverrides,
+} from './useChartEditor';
 
 const TOOLS: { tool: EditTool; icon: IconName; label: string; key: string }[] = [
   { tool: 'pan', icon: 'hand', label: 'Move', key: 'v' },
@@ -62,7 +79,44 @@ const MAX_SIDE = 400;
 /** Choices for the top of the colour slider. */
 const COLOUR_LIMITS = [60, 120, 200] as const;
 
-export function ConverterScreen() {
+/** What the converter keeps in `pattern.source.settings`, to edit the pattern again. */
+interface SavedSettings {
+  crop: Crop;
+  width?: number;
+  maxColours: number;
+  dither: boolean;
+  confetti: number;
+  edits: ColourEdit[];
+  brands?: string[];
+  blends: boolean;
+  adjust: Adjust;
+  overrides?: SavedOverrides;
+}
+
+function readSettings(raw: unknown): SavedSettings {
+  const s = (raw && typeof raw === 'object' ? raw : {}) as Partial<SavedSettings>;
+  return {
+    crop: s.crop ?? FULL_CROP,
+    width: s.width,
+    maxColours: s.maxColours ?? DEFAULT_SETTINGS.maxColours,
+    dither: s.dither ?? DEFAULT_SETTINGS.dither,
+    confetti: s.confetti ?? DEFAULT_SETTINGS.confetti,
+    edits: Array.isArray(s.edits) ? s.edits : [],
+    brands: Array.isArray(s.brands) ? s.brands : undefined,
+    blends: !!s.blends,
+    adjust: { ...NO_ADJUST, ...s.adjust },
+    overrides: s.overrides,
+  };
+}
+
+type SaveMode = 'final' | 'draft' | 'copy';
+
+/**
+ * Picture → pattern. With `editId`, a saved pattern or draft comes back with
+ * its picture and settings, to be updated (progress carried over where the
+ * stitches are unchanged) or saved as a copy.
+ */
+export function ConverterScreen({ editId }: { editId?: string } = {}) {
   const [source, setSource] = useState<SourceImage | null>(null);
   const [crop, setCrop] = useState<Crop>(FULL_CROP);
   const [width, setWidth] = useState(120);
@@ -84,6 +138,24 @@ export function ConverterScreen() {
   const [picking, setPicking] = useState(false);
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
+  // Editing a saved pattern or draft: what it was, and its progress.
+  const [editing, setEditing] = useState<{ pattern: Pattern; progress: Progress } | null>(null);
+  const [loading, setLoading] = useState(!!editId);
+  /** The pattern's picture wasn't kept: the next one chosen keeps the saved settings. */
+  const [needPicture, setNeedPicture] = useState(false);
+  /** A picture was chosen here, so it must be stored on save. */
+  const sourceChanged = useRef(false);
+  const [confirmUpdate, setConfirmUpdate] = useState<{
+    done: number;
+    kept: number;
+    lost: number;
+    resized: boolean;
+  } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** Settings as loaded or last saved, to tell whether leaving loses anything. */
+  const baseline = useRef<string | null>(null);
+  const needBaseline = useRef(false);
+  const updating = !!editing && !editing.pattern.draft;
   const [brands, setBrands] = useSetting<string[]>('convertBrands', ['DMC']);
   const lib = useThreadLibrary();
   const convertibleBrands = lib.brands().filter((b) => !b.derivedFrom);
@@ -181,6 +253,55 @@ export function ConverterScreen() {
 
   const edited = useMemo(() => (result ? applyEdits(result, edits) : null), [result, edits]);
   const editor = useChartEditor(edited, canvasRef, selected, setSelected);
+
+  // Load a saved pattern (or draft) with its picture and settings.
+  useEffect(() => {
+    if (!editId) return;
+    let live = true;
+    void (async () => {
+      const p = await getPattern(editId);
+      if (!live) return;
+      if (!p) {
+        navigate({ name: 'library' }, true);
+        return;
+      }
+      const [progress, pic, limit] = await Promise.all([
+        getProgress(p),
+        getSourceImage(p.id),
+        getSetting<number>('colourLimit', COLOUR_LIMITS[0]),
+      ]);
+      const src = pic
+        ? await loadStoredImage(pic.data, p.source.name ?? p.title).catch(() => null)
+        : null;
+      if (!live) return;
+      const s = readSettings(p.source.settings);
+      setEditing({ pattern: p, progress });
+      setTitle(p.title);
+      setFabric(p.fabricCount);
+      if (p.fabric) setFabricColour(p.fabric);
+      setCrop(s.crop);
+      setWidth(s.width ?? p.width);
+      setMaxColours(s.maxColours);
+      if (s.maxColours > limit)
+        setColourLimit(COLOUR_LIMITS.find((l) => l >= s.maxColours) ?? COLOUR_LIMITS[2]);
+      setDither(s.dither);
+      setConfetti(s.confetti);
+      setEdits(s.edits);
+      if (s.brands?.length) setBrands(s.brands);
+      setBlends(s.blends);
+      setAdjust(s.adjust);
+      editor.restore(s.overrides);
+      setSource(src);
+      setNeedPicture(!src);
+      setView('colour');
+      needBaseline.current = true;
+      setLoading(false);
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId]);
   const chart = editor.chart;
   const quality = useMemo(
     () =>
@@ -309,6 +430,13 @@ export function ConverterScreen() {
     try {
       const src = await loadImageFile(file);
       setSource(src);
+      sourceChanged.current = true;
+      if (needPicture) {
+        // Re-choosing the picture of a saved pattern: keep its settings and edits.
+        setNeedPicture(false);
+        setView('colour');
+        return;
+      }
       setCrop(FULL_CROP);
       setEdits([]);
       editor.clear();
@@ -338,13 +466,40 @@ export function ConverterScreen() {
     setSelected(selected === i ? null : i);
   };
 
-  const save = useCallback(async () => {
+  const snapshot = () =>
+    JSON.stringify({
+      crop,
+      w,
+      maxColours,
+      dither,
+      confetti,
+      edits,
+      activeBrands,
+      blends,
+      adjust,
+      overrides: saveOverrides(editor.overrides),
+      fabric,
+      fabricColour,
+      title,
+      picture: sourceChanged.current,
+    });
+  // Once a loaded pattern's settings are all in place, remember them.
+  useEffect(() => {
+    if (!needBaseline.current) return;
+    needBaseline.current = false;
+    baseline.current = snapshot();
+  });
+  const unsaved = () => !!source && (baseline.current === null || snapshot() !== baseline.current);
+
+  const save = async (mode: SaveMode, confirmed = false) => {
     if (!chart || !source || saving) return;
-    setSaving(true);
     const now = Date.now();
+    // The pattern being overwritten, if any (a copy is always new).
+    const base = mode === 'copy' ? null : (editing?.pattern ?? null);
+    const name = title.trim() || source.name || 'Untitled';
     const pattern: Pattern = {
-      id: newId(),
-      title: title.trim() || source.name || 'Untitled',
+      id: base?.id ?? newId(),
+      title: mode === 'copy' && editing && name === editing.pattern.title ? `${name} (copy)` : name,
       width: chart.width,
       height: chart.height,
       fabricCount: fabric,
@@ -375,34 +530,37 @@ export function ConverterScreen() {
         240,
         fabricColour.rgb,
       ),
-      createdAt: now,
+      ...(mode === 'draft' ? { draft: true } : {}),
+      createdAt: base?.createdAt ?? now,
       updatedAt: now,
     };
+    let progress: Progress | undefined;
+    if (base && !base.draft && editing) {
+      const c = carryProgress(base, editing.progress, pattern, now);
+      if (!confirmed && editing.progress.doneCount > 0) {
+        setConfirmUpdate({
+          done: editing.progress.doneCount,
+          kept: c.kept,
+          lost: c.lost,
+          resized: base.width !== pattern.width || base.height !== pattern.height,
+        });
+        return;
+      }
+      progress = c.progress;
+    }
+    setConfirmUpdate(null);
+    setLeaving(false);
+    setSaving(true);
     try {
-      await savePattern(pattern);
-      navigate({ name: 'pattern', id: pattern.id }, true);
+      const picture = !base || sourceChanged.current ? await encodeSource(source) : null;
+      await saveConverted(pattern, picture, progress, now);
+      if (mode === 'draft') navigate({ name: 'library' }, true);
+      else navigate({ name: 'pattern', id: pattern.id }, true);
     } catch (e) {
       setError(`Save failed: ${String(e)}`);
       setSaving(false);
     }
-  }, [
-    chart,
-    source,
-    saving,
-    title,
-    fabric,
-    crop,
-    w,
-    maxColours,
-    dither,
-    confetti,
-    edits,
-    activeBrands,
-    fabricColour,
-    blends,
-    adjust,
-    editor.overrides,
-  ]);
+  };
 
   const size = finishedSizeCm(w, h, fabric);
   const selectedEntry = chart && selected !== null ? chart.palette[selected] : null;
@@ -410,7 +568,11 @@ export function ConverterScreen() {
   return (
     <div className="screen converter">
       <header className="topbar">
-        <IconButton icon="back" label="Library" onClick={() => navigate({ name: 'library' })} />
+        <IconButton
+          icon="back"
+          label="Library"
+          onClick={() => (unsaved() ? setLeaving(true) : navigate({ name: 'library' }))}
+        />
         <input
           className="title-input"
           value={title}
@@ -426,15 +588,90 @@ export function ConverterScreen() {
             onClick={() => fileRef.current?.click()}
           />
         )}
+        {updating ? (
+          <button
+            type="button"
+            className="btn save-secondary"
+            disabled={!chart || busy || saving}
+            onClick={() => void save('copy')}
+            title="Save as a new pattern, leaving the original as it is"
+          >
+            Save copy
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn save-secondary"
+            disabled={!chart || busy || saving}
+            onClick={() => void save('draft')}
+            title="Keep it in the library to finish later"
+          >
+            Save draft
+          </button>
+        )}
         <button
           type="button"
           className="btn primary"
           disabled={!chart || busy || saving}
-          onClick={save}
+          onClick={() => void save('final')}
         >
-          <Icon name="check" size={20} /> Save
+          <Icon name="check" size={20} /> {updating ? 'Update' : 'Save'}
         </button>
       </header>
+
+      {confirmUpdate && (
+        <Sheet title="Update pattern?" onClose={() => setConfirmUpdate(null)}>
+          <p className="confirm-text">
+            You've stitched {confirmUpdate.done.toLocaleString()} stitches of this pattern.{' '}
+            {confirmUpdate.resized
+              ? 'Its size has changed, so they will all be unmarked.'
+              : confirmUpdate.lost === 0
+                ? 'They are all unchanged and stay marked as done.'
+                : `${confirmUpdate.kept.toLocaleString()} stay marked as done; ${confirmUpdate.lost.toLocaleString()} are now a different thread or gone, and will be unmarked.`}{' '}
+            Stitching time and photos are kept. Saving a copy leaves this pattern as it is.
+          </p>
+          <div className="sheet-actions">
+            <button type="button" className="btn" onClick={() => void save('copy')}>
+              Save as a copy
+            </button>
+            <button type="button" className="btn primary" onClick={() => void save('final', true)}>
+              Update
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {leaving && (
+        <Sheet
+          title={updating ? 'Leave without saving?' : 'Keep this as a draft?'}
+          onClose={() => setLeaving(false)}
+        >
+          <p className="confirm-text">
+            {updating
+              ? 'Your changes to this pattern will be lost.'
+              : 'A draft stays in the library with its picture and settings, to finish later.'}
+          </p>
+          <div className="sheet-actions">
+            <button type="button" className="btn" onClick={() => navigate({ name: 'library' })}>
+              {updating ? 'Discard changes' : 'Discard'}
+            </button>
+            {updating ? (
+              <button type="button" className="btn primary" onClick={() => setLeaving(false)}>
+                Keep editing
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!chart || saving}
+                onClick={() => void save('draft')}
+              >
+                Save draft
+              </button>
+            )}
+          </div>
+        </Sheet>
+      )}
 
       <input
         ref={fileRef}
@@ -447,7 +684,11 @@ export function ConverterScreen() {
         }}
       />
 
-      {!source ? (
+      {loading ? (
+        <div className="dropzone">
+          <span className="spinner" aria-label="Loading" />
+        </div>
+      ) : !source ? (
         <div
           className="dropzone"
           onDragOver={(e) => e.preventDefault()}
@@ -456,9 +697,15 @@ export function ConverterScreen() {
             void pickFile(e.dataTransfer.files[0]);
           }}
         >
+          {needPicture && (
+            <p className="dropzone-note">
+              This pattern was saved before pictures were kept with patterns. Choose the same
+              picture again and its crop, settings and edits come back.
+            </p>
+          )}
           <button type="button" className="dropzone-btn" onClick={() => fileRef.current?.click()}>
             <Icon name="image" size={48} />
-            <span>Choose image</span>
+            <span>{needPicture ? 'Choose the picture' : 'Choose image'}</span>
           </button>
           {error && <p className="error">{error}</p>}
         </div>

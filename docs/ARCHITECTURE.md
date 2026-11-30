@@ -24,11 +24,13 @@ x-stitch/
 │  │  │              unstitch, hand-edit overrides), stats.ts (counts, size, skeins)
 │  │  ├─ progress/   tracker.ts (done state for cells, part stitches, lines and knots;
 │  │  │              per-colour counts; history codec; nearestUndone), history.ts (undo/redo),
-│  │  │              fill.ts (contiguous region), line.ts (Bresenham)
+│  │  │              fill.ts (contiguous region), line.ts (Bresenham), carry.ts (progress
+│  │  │              onto an edited pattern)
 │  │  ├─ chart/      layout.ts (page tiling), pdfLayout.ts (paper × square size → grid),
 │  │  │              lineIndex.ts (spatial index for backstitch and knots)
 │  │  ├─ import/     xml.ts (small lenient XML reader), oxs.ts (Open Cross Stitch → Pattern)
-│  │  ├─ stats/      sessions.ts (stitching sessions, days, streaks), stats.ts
+│  │  ├─ stats/      sessions.ts (stitching sessions, days, streaks), stats.ts,
+│  │  │              estimate.ts (thread cost and stitching time)
 │  │  ├─ stash/      stash.ts (thread usage, shopping list)
 │  │  ├─ backup/     codec.ts (library ⇄ JSON), merge.ts (newest-wins merge, tombstones, diff),
 │  │  │              rotation.ts (daily file names, pruning, content stamp)
@@ -94,6 +96,7 @@ interface Pattern {
   fabric?: { name: string; rgb: RGBTuple }; // default white
   source: { kind: 'image' | 'oxs' | 'pdf' | 'manual'; name?: string; settings?: unknown };
   thumbnail?: string; // PNG data URL
+  draft?: boolean; // saved from the converter to finish later
   createdAt: number;
   updatedAt: number;
 }
@@ -119,6 +122,13 @@ IndexedDB (Dexie v2) tables: `patterns`, `progress`, `settings` (key/value),
 `threadCharts` (imported brands), `stash` (skeins per thread key), `history`
 (persisted undo, last 300 changes per pattern), `photos` (progress photos as
 Blobs) and `deleted` (tombstones, so deletions sync).
+
+The picture an image pattern was made from is kept as a `photos` row with
+`role: 'source'` (JPEG, or PNG if it has transparency), so backups and sync carry
+it like any photo; with `source.settings` it lets the converter reopen a pattern
+(`#/edit/<id>`). Updating a pattern carries progress over with
+`carryProgress`: a done stitch stays done only where the same cell still has the
+same thread; a size change starts afresh. Stitching sessions are always kept.
 
 Backup file v2: `{ app: 'x-stitch', version: 2, exportedAt, patterns, progress,
 threadCharts, stash, photos, deleted }` with typed arrays and photos as base64.

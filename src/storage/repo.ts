@@ -108,8 +108,62 @@ export async function deletePattern(id: string, now = Date.now()): Promise<void>
   localChanged();
 }
 
-export function listPhotos(patternId: string): Promise<ProgressPhoto[]> {
-  return db.photos.where('patternId').equals(patternId).sortBy('takenAt');
+/** Progress photos of a pattern, oldest first (not the picture it was made from). */
+export async function listPhotos(patternId: string): Promise<ProgressPhoto[]> {
+  const all = await db.photos.where('patternId').equals(patternId).sortBy('takenAt');
+  return all.filter((p) => p.role !== 'source');
+}
+
+/** The picture a pattern was made from, if it was kept. */
+export async function getSourceImage(patternId: string): Promise<ProgressPhoto | undefined> {
+  const all = await db.photos.where('patternId').equals(patternId).sortBy('takenAt');
+  return all.filter((p) => p.role === 'source').pop();
+}
+
+/**
+ * Save a pattern from the converter, with its picture (null: keep the one
+ * stored) and, when replacing an existing pattern, its carried-over progress.
+ * Undo history is dropped on replace: its stitch indices may no longer match.
+ */
+export async function saveConverted(
+  pattern: Pattern,
+  source: { data: Blob; type: string } | null,
+  progress?: Progress,
+  now = Date.now(),
+): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.patterns, db.progress, db.history, db.photos, db.deleted],
+    async () => {
+      await db.patterns.put(pattern);
+      await db.deleted.delete(tombKey.pattern(pattern.id));
+      if (progress) {
+        await db.progress.put(progress);
+        await db.history.delete(pattern.id);
+      } else {
+        const existing = await db.progress.get(pattern.id);
+        if (!existing || !progressFits(existing, pattern))
+          await db.progress.put(emptyProgress(pattern));
+      }
+      if (source) {
+        const old = (await db.photos.where('patternId').equals(pattern.id).toArray()).filter(
+          (p) => p.role === 'source',
+        );
+        await db.photos.bulkDelete(old.map((p) => p.id));
+        await db.deleted.bulkPut(old.map((p) => ({ key: tombKey.photo(p.id), deletedAt: now })));
+        await db.photos.put({
+          id: newId(),
+          patternId: pattern.id,
+          takenAt: now,
+          percent: 0,
+          type: source.type,
+          data: source.data,
+          role: 'source',
+        });
+      }
+    },
+  );
+  localChanged();
 }
 
 export async function addPhoto(photo: ProgressPhoto): Promise<void> {

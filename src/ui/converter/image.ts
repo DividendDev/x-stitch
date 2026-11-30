@@ -34,6 +34,33 @@ export async function loadImageFile(file: File, maxSide = 2048): Promise<SourceI
   return { canvas, url, name: file.name.replace(/\.[^.]+$/, '') };
 }
 
+/**
+ * The picture as a file to keep with the pattern: JPEG (small) unless it has
+ * transparency, which JPEG would turn black.
+ */
+export async function encodeSource(src: SourceImage): Promise<{ data: Blob; type: string }> {
+  const { canvas } = src;
+  const px = canvas
+    .getContext('2d', { willReadFrequently: true })!
+    .getImageData(0, 0, canvas.width, canvas.height).data;
+  let opaque = true;
+  for (let i = 3; i < px.length; i += 4)
+    if (px[i] < 255) {
+      opaque = false;
+      break;
+    }
+  const type = opaque ? 'image/jpeg' : 'image/png';
+  const data = await new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.92));
+  if (!data) throw new Error('Could not keep the picture');
+  return { data, type };
+}
+
+/** A kept picture back as a source image. */
+export function loadStoredImage(data: Blob, name: string): Promise<SourceImage> {
+  const ext = data.type === 'image/png' ? 'png' : 'jpg';
+  return loadImageFile(new File([data], `${name}.${ext}`, { type: data.type }));
+}
+
 export function cropPixels(src: SourceImage, crop: Crop) {
   const W = src.canvas.width;
   const H = src.canvas.height;

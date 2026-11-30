@@ -1951,3 +1951,29 @@ button:disabled {
 .quality-pairs .quality-actions {
   margin-top: 0;
 }
+
+/* Drafts and editing saved patterns */
+.draft-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.dropzone-note {
+  max-width: 34em;
+  margin: 0 0 16px;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 560px) {
+  .topbar .save-secondary {
+    padding: 0 10px;
+    font-size: 0.85rem;
+  }
+}
