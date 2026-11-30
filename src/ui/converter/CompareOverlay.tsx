@@ -16,8 +16,13 @@ export const CompareOverlay = forwardRef<
   const wrap = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const [split, setSplit] = useState(0.5);
+  // The canvas's latest view. The `view` prop is only a starting point: it is read
+  // at render time, so after a size change it is older than what the canvas has
+  // since reported.
+  const last = useRef<Viewport | null>(view);
 
   const place = (v: Viewport) => {
+    last.current = v;
     const el = img.current;
     if (!el) return;
     el.style.transform = `translate(${v.x}px, ${v.y}px)`;
@@ -26,7 +31,7 @@ export const CompareOverlay = forwardRef<
   };
   useImperativeHandle(ref, () => ({ setView: place }));
   useEffect(() => {
-    if (view) place(view);
+    if (last.current) place(last.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, width, height]);
 
