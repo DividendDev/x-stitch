@@ -1391,3 +1391,9 @@ button:disabled {
 .pattern-canvas.tool-lines {
   cursor: crosshair;
 }
+
+.btn.wide {
+  width: 100%;
+  justify-content: center;
+  margin-top: 8px;
+}

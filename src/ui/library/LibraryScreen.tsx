@@ -3,10 +3,10 @@ import type { Pattern, Progress } from '../../core/pattern/model';
 import { stitchCount } from '../../core/pattern/stats';
 import { backupDue, exportBackup, importBackup } from '../../storage/backup';
 import { deletePattern, listPatterns, savePattern } from '../../storage/repo';
-import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
 import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
+import { ExportSheet } from '../components/ExportSheet';
 import { Sheet } from '../components/Sheet';
 import { LibraryStatsSheet } from './LibraryStatsSheet';
 import { ChangeThreadsSheet } from './ChangeThreadsSheet';
@@ -23,6 +23,7 @@ interface Item {
 export function LibraryScreen() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [menuFor, setMenuFor] = useState<Item | null>(null);
+  const [exportFor, setExportFor] = useState<Pattern | null>(null);
   const [renaming, setRenaming] = useState<Item | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [reminder, setReminder] = useState<{ days: number | null } | null>(null);
@@ -193,6 +194,10 @@ export function LibraryScreen() {
         </ul>
       </main>
 
+      {exportFor && (
+        <ExportSheet pattern={exportFor} onClose={() => setExportFor(null)} onDone={setToast} />
+      )}
+
       {menuFor && (
         <Sheet title={menuFor.pattern.title} onClose={() => setMenuFor(null)}>
           <div className="menu">
@@ -204,16 +209,9 @@ export function LibraryScreen() {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                const item = menuFor;
+              onClick={() => {
+                setExportFor(menuFor.pattern);
                 setMenuFor(null);
-                setToast('Preparing PDF…');
-                try {
-                  if (await exportPdf(item.pattern)) setToast('PDF ready');
-                  else setToast(null);
-                } catch (e) {
-                  setToast(`PDF failed: ${(e as Error).message}`);
-                }
               }}
             >
               <Icon name="printer" /> PDF

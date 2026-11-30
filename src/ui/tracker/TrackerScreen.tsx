@@ -3,7 +3,13 @@ import { EMPTY, type ParkMarker, type Pattern } from '../../core/pattern/model';
 import { floodRegion } from '../../core/progress/fill';
 import { History } from '../../core/progress/history';
 import { cellsOnLine } from '../../core/progress/line';
-import { DEFAULT_PAGE_GRID, paginate } from '../../core/chart/layout';
+import { paginate } from '../../core/chart/layout';
+import {
+  normalizePdfOptions,
+  pageGrid,
+  pdfOptionsKey,
+  type PdfOptions,
+} from '../../core/chart/pdfLayout';
 import { LineIndex, partialsByCell } from '../../core/chart/lineIndex';
 import {
   decodeHistory,
@@ -16,7 +22,6 @@ import {
 } from '../../core/progress/tracker';
 import { recordActivity, type Session } from '../../core/stats/sessions';
 import { getHistory, getPattern, getProgress, saveHistory, saveProgress } from '../../storage/repo';
-import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
 import { useSetting } from '../app/settings';
 import {
@@ -28,6 +33,7 @@ import {
 import type { DisplayMode, RenderModel, RenderOptions } from '../canvas/renderer';
 import { useTheme } from '../app/theme';
 import { IconButton, Segmented, Toggle } from '../components/controls';
+import { ExportSheet } from '../components/ExportSheet';
 import { Sheet } from '../components/Sheet';
 import { useShortcuts } from '../input/keyboard';
 import { StatsSheet } from './StatsSheet';
@@ -430,14 +436,14 @@ function Tracker({ pattern, state, model, sessions: initialSessions, history: sa
     p: () => setTool((t) => (t === 'park' ? 'stitch' : 'park')),
   });
 
-  const pages = useMemo(
-    () =>
-      showPages
-        ? paginate(W, H, DEFAULT_PAGE_GRID.perX, DEFAULT_PAGE_GRID.perY, DEFAULT_PAGE_GRID.overlap)
-            .pages
-        : null,
-    [showPages, W, H],
-  );
+  // Page outlines follow this pattern's saved PDF paper and square size.
+  const [pdfStored] = useSetting<Partial<PdfOptions> | null>(pdfOptionsKey(pattern.id), null);
+  const { paper: pdfPaper, cellMm: pdfCell } = normalizePdfOptions(pdfStored);
+  const pages = useMemo(() => {
+    if (!showPages) return null;
+    const g = pageGrid({ paper: pdfPaper, cellMm: pdfCell });
+    return paginate(W, H, g.perX, g.perY, g.overlap).pages;
+  }, [showPages, W, H, pdfPaper, pdfCell]);
   const options = useMemo<RenderOptions>(
     () => ({
       mode: displayMode,
@@ -493,19 +499,7 @@ function Tracker({ pattern, state, model, sessions: initialSessions, history: sa
           onClick={toggleFocus}
         />
         <IconButton icon="fit" label="Fit (0)" onClick={() => canvasRef.current?.fit()} />
-        <IconButton
-          icon="printer"
-          label="Export PDF"
-          disabled={exporting}
-          onClick={async () => {
-            setExporting(true);
-            try {
-              await exportPdf(pattern);
-            } finally {
-              setExporting(false);
-            }
-          }}
-        />
+        <IconButton icon="printer" label="Export PDF" onClick={() => setExporting(true)} />
         <IconButton icon="sliders" label="Settings" onClick={() => setSettingsOpen(true)} />
       </header>
       <div className="progress-track">
@@ -538,6 +532,8 @@ function Tracker({ pattern, state, model, sessions: initialSessions, history: sa
           />
         </aside>
       </div>
+
+      {exporting && <ExportSheet pattern={pattern} onClose={() => setExporting(false)} />}
 
       {statsOpen && (
         <StatsSheet
