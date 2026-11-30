@@ -3,6 +3,8 @@ import { useSetting } from '../app/settings';
 import { importThreadFile, removeThreadChart, useThreadLibrary } from '../app/threads';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
+import { BackupSection } from './BackupSection';
+import { SyncSection } from './SyncSection';
 
 /** App-wide settings. Later sections (sync, backup, theme…) plug in via `children`. */
 export function SettingsSheet({
@@ -107,7 +109,57 @@ export function SettingsSheet({
         </section>
       )}
 
+      <GoalSection />
+
+      <SyncSection onToast={onToast} />
+
+      <BackupSection onToast={onToast} />
+
       {children}
     </Sheet>
+  );
+}
+
+const GOALS = [0, 50, 100, 200, 500];
+
+/** Stitches per day to aim for, across all patterns. */
+function GoalSection() {
+  const [goal, setGoal] = useSetting<number>('dailyGoal', 0);
+  const custom = !GOALS.includes(goal);
+  return (
+    <section className="settings-section">
+      <h3>Daily goal</h3>
+      <p className="muted">
+        Stitches a day across all patterns. Streaks count the days you reach it.
+      </p>
+      <div className="chips" role="radiogroup" aria-label="Daily goal">
+        {GOALS.map((g) => (
+          <button
+            key={g}
+            type="button"
+            role="radio"
+            aria-checked={goal === g}
+            className={`chip ${goal === g ? 'on' : ''}`}
+            onClick={() => setGoal(g)}
+          >
+            {g === 0 ? 'Off' : g}
+          </button>
+        ))}
+        <input
+          className={`goal-input ${custom ? 'on' : ''}`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100000}
+          placeholder="Other"
+          aria-label="Other daily goal"
+          value={custom ? goal : ''}
+          onChange={(e) => {
+            const v = Math.floor(Number(e.target.value));
+            setGoal(Number.isFinite(v) && v > 0 ? Math.min(v, 100000) : 0);
+          }}
+        />
+      </div>
+    </section>
   );
 }

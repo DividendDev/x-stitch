@@ -24,3 +24,9 @@ export function parseDay(key: string): Date {
 
 export const fmtDay = (key: string) =>
   parseDay(key).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** "62% of the 200 goal" / "Goal met". */
+export function goalText(today: number, goal: number): string {
+  if (today >= goal) return `Goal of ${fmtInt(goal)} met`;
+  return `${Math.floor((100 * Math.max(0, today)) / goal)}% of the ${fmtInt(goal)} goal`;
+}

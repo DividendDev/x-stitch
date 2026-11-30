@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { initStorage } from '../../storage/persist';
 import { loadThreadCharts } from './threads';
+import { useAutoBackup } from './backupFolder';
+import { useDriveSync } from './driveSync';
 import { ConverterScreen } from '../converter/ConverterScreen';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { TrackerScreen } from '../tracker/TrackerScreen';
@@ -12,6 +14,8 @@ import { UpdatePrompt } from './UpdatePrompt';
 export function App() {
   const route = useRoute();
   useDocumentTheme();
+  useAutoBackup();
+  useDriveSync();
   useEffect(() => {
     void initStorage();
     void loadThreadCharts();

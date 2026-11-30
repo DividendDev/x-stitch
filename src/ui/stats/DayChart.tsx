@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { fmtDay, fmtInt, parseDay } from './format';
 
-/** Stitches per day, one bar per day, oldest first. Hover or tap a bar for its value. */
+/**
+ * Stitches per day, one bar per day, oldest first. Hover or tap a bar for its
+ * value. An optional daily goal is drawn as a line across the plot.
+ */
 export function DayChart({
   days,
   title,
+  goal = 0,
 }: {
   days: { day: string; stitches: number }[];
   title: string;
+  goal?: number;
 }) {
   const [active, setActive] = useState<number | null>(null);
-  const max = niceMax(Math.max(0, ...days.map((d) => d.stitches)));
+  const max = niceMax(Math.max(0, goal, ...days.map((d) => d.stitches)));
   const total = days.reduce((t, d) => t + d.stitches, 0);
   const a = active === null ? null : days[active];
 
@@ -39,6 +44,11 @@ export function DayChart({
             />
           </button>
         ))}
+        {goal > 0 && max > 0 && (
+          <span className="daychart-goal" style={{ bottom: `${(100 * goal) / max}%` }}>
+            <span>Goal {fmtInt(goal)}</span>
+          </span>
+        )}
         {a && active !== null && (
           <div className="daychart-tip" style={tipPosition(active, days.length)} role="status">
             <strong>{fmtInt(a.stitches)}</strong> {fmtDay(a.day)}

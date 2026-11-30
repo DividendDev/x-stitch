@@ -1,12 +1,15 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Pattern } from '../../core/pattern/model';
 import type { ProgressState } from '../../core/progress/tracker';
-import type { Session } from '../../core/stats/sessions';
+import { stitchesByDay, type Session } from '../../core/stats/sessions';
+import { sessionsExcept } from '../../storage/repo';
+import { useSetting } from '../app/settings';
 import { patternStats } from '../../core/stats/stats';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { DayChart } from '../stats/DayChart';
-import { fmtDate, fmtDuration, fmtInt, fmtMetres, fmtSkeins } from '../stats/format';
+import { fmtDate, fmtDuration, fmtInt, fmtMetres, fmtSkeins, goalText } from '../stats/format';
+import { PhotoStrip } from '../stats/PhotoStrip';
 import { StatTile } from '../stats/StatTile';
 
 export function StatsSheet({
@@ -36,6 +39,15 @@ export function StatsSheet({
     [pattern, state, sessions],
   );
   const pace = s.time.recentPerHour ?? s.time.perHour;
+  const [goal] = useSetting<number>('dailyGoal', 0);
+  // The goal is library-wide: today across every pattern, this one's sessions live.
+  const [others, setOthers] = useState<Session[] | null>(null);
+  useEffect(() => {
+    if (goal > 0) void sessionsExcept(pattern.id).then(setOthers);
+  }, [goal, pattern.id]);
+  const todayAll = others
+    ? (stitchesByDay([...others, ...sessions], 1, Date.now())[0]?.stitches ?? 0)
+    : null;
   const pct = s.stitches.percent;
 
   return (
@@ -112,10 +124,20 @@ export function StatsSheet({
               : undefined
           }
         />
-        <StatTile label="Today" value={fmtInt(s.time.today)} />
+        <StatTile
+          label="Today"
+          value={fmtInt(s.time.today)}
+          sub={
+            goal > 0 && todayAll !== null
+              ? `${todayAll === s.time.today ? '' : `${fmtInt(todayAll)} in all · `}${goalText(todayAll, goal)}`
+              : undefined
+          }
+        />
       </div>
 
       <DayChart days={s.days} title="Last 14 days" />
+
+      <PhotoStrip patternId={pattern.id} percent={state.percent()} />
 
       {s.time.firstAt !== null && s.time.lastAt !== null && (
         <p className="stats-foot muted">

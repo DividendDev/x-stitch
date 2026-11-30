@@ -92,5 +92,21 @@ describe('libraryStats', () => {
     expect(s.time.perHour).toBeCloseTo(140 / 3);
     expect(s.streak).toBe(2);
     expect(s.best).toEqual({ day: '2026-11-10', stitches: 100 });
+    expect(s.goal).toBeNull();
+  });
+
+  it('reports progress against a daily goal', () => {
+    const input = {
+      patterns: [
+        {
+          total: 500,
+          done: 0,
+          sessions: [hourLong(day(18), 120), hourLong(day(19), 30), hourLong(day(20, 8), 60)],
+        },
+      ],
+    };
+    const s = libraryStats(input, day(20, 20), 14, 50);
+    expect(s.goal).toEqual({ target: 50, today: 60, daysMet: 2 });
+    expect(s.streak).toBe(1);
   });
 });

@@ -10,6 +10,7 @@ import {
 import type { Content } from '../core/backup/merge';
 import { tombKey } from '../core/backup/merge';
 import type { ProgressPhoto } from '../core/pattern/model';
+import type { Session } from '../core/stats/sessions';
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -73,6 +74,12 @@ export function saveHistory(patternId: string, data: string): Promise<unknown> {
   return db.history.put({ patternId, data, updatedAt: Date.now() });
 }
 
+/** Stitching sessions of every pattern except one (e.g. the one open, whose sessions are live). */
+export async function sessionsExcept(patternId: string): Promise<Session[]> {
+  const all = await db.progress.toArray();
+  return all.filter((p) => p.patternId !== patternId).flatMap((p) => p.sessions ?? []);
+}
+
 export async function listPatterns(): Promise<{ pattern: Pattern; progress?: Progress }[]> {
   const [patterns, progress] = await Promise.all([
     db.patterns.orderBy('updatedAt').reverse().toArray(),
@@ -98,6 +105,23 @@ export async function deletePattern(id: string, now = Date.now()): Promise<void>
       ]);
     },
   );
+  localChanged();
+}
+
+export function listPhotos(patternId: string): Promise<ProgressPhoto[]> {
+  return db.photos.where('patternId').equals(patternId).sortBy('takenAt');
+}
+
+export async function addPhoto(photo: ProgressPhoto): Promise<void> {
+  await db.photos.put(photo);
+  localChanged();
+}
+
+export async function deletePhoto(id: string, now = Date.now()): Promise<void> {
+  await db.transaction('rw', db.photos, db.deleted, async () => {
+    await db.photos.delete(id);
+    await db.deleted.put({ key: tombKey.photo(id), deletedAt: now });
+  });
   localChanged();
 }
 

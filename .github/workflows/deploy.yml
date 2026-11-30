@@ -30,6 +30,8 @@ jobs:
         env:
           # Project pages live under /<repo>/; a <user>.github.io repo serves from /.
           BASE_PATH: ${{ endsWith(github.event.repository.name, '.github.io') && '/' || format('/{0}/', github.event.repository.name) }}
+          # Optional: OAuth client ID for Google Drive sync (Settings → Variables → Actions).
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -38,6 +38,7 @@ import { ShoppingListSheet } from '../threads/ShoppingListSheet';
 import { Sheet } from '../components/Sheet';
 import { useShortcuts } from '../input/keyboard';
 import { StatsSheet } from './StatsSheet';
+import { holdPattern, syncNow } from '../../storage/sync/sync';
 import { ThreadDrawer } from './ThreadDrawer';
 
 type Tool = 'stitch' | 'park' | 'lines';
@@ -54,6 +55,14 @@ interface Loaded {
 }
 
 export function TrackerScreen({ id }: { id: string }) {
+  // While open, sync leaves this pattern alone; closing it lets remote changes in.
+  useEffect(() => {
+    const release = holdPattern(id);
+    return () => {
+      release();
+      setTimeout(() => void syncNow(), 1000);
+    };
+  }, [id]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
     let live = true;

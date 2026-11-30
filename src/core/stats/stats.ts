@@ -1,6 +1,7 @@
 import { skeinsNeeded, threadMetres } from '../pattern/stats';
 import {
   bestDay,
+  dayKey,
   perStitchingDay,
   stitchesByDay,
   stitchesPerHour,
@@ -115,12 +116,20 @@ export interface LibraryStats {
   patterns: { total: number; finished: number; inProgress: number; notStarted: number };
   stitches: { done: number; thisWeek: number; today: number };
   time: { activeMs: number; perHour: number | null; sessions: number };
+  /** Days in a row meeting the daily goal (or with any stitching when there is none). */
   streak: number;
+  /** Daily goal progress; null when no goal is set. */
+  goal: { target: number; today: number; daysMet: number } | null;
   best: { day: string; stitches: number } | null;
   days: { day: string; stitches: number }[];
 }
 
-export function libraryStats(input: LibraryStatsInput, now: number, days = 14): LibraryStats {
+export function libraryStats(
+  input: LibraryStatsInput,
+  now: number,
+  days = 14,
+  goal = 0,
+): LibraryStats {
   const all = input.patterns.flatMap((p) => p.sessions).sort((a, b) => a.start - b.start);
   const history = stitchesByDay(all, days, now);
   let finished = 0;
@@ -141,7 +150,15 @@ export function libraryStats(input: LibraryStatsInput, now: number, days = 14): 
       today: history[history.length - 1]?.stitches ?? 0,
     },
     time: { activeMs: totalActiveMs(all), perHour: stitchesPerHour(all), sessions: all.length },
-    streak: streakDays(all, now),
+    streak: streakDays(all, now, dayKey, goal),
+    goal:
+      goal > 0
+        ? {
+            target: goal,
+            today: history[history.length - 1]?.stitches ?? 0,
+            daysMet: history.filter((d) => d.stitches >= goal).length,
+          }
+        : null,
     best: bestDay(all),
     days: history,
   };

@@ -105,11 +105,15 @@ export function bestDay(sessions: readonly Session[], key: (t: number) => string
   return best;
 }
 
-/** Consecutive days with stitching, ending today (or yesterday if nothing yet today). */
+/**
+ * Consecutive days with stitching (at least `min` stitches, e.g. a daily goal),
+ * ending today (or yesterday if today has not reached it yet).
+ */
 export function streakDays(
   sessions: readonly Session[],
   now: number,
   key: (t: number) => string = dayKey,
+  min = 1,
 ): number {
   const active = new Map<string, number>();
   for (const s of sessions) active.set(key(s.start), (active.get(key(s.start)) ?? 0) + s.stitches);
@@ -118,7 +122,7 @@ export function streakDays(
     return (
       (active.get(
         key(new Date(t.getFullYear(), t.getMonth(), t.getDate() - offset, 12).getTime()),
-      ) ?? 0) > 0
+      ) ?? 0) >= Math.max(1, min)
     );
   };
   const start = has(0) ? 0 : has(1) ? 1 : -1;

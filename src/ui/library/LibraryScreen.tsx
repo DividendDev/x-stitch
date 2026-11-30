@@ -14,6 +14,10 @@ import { Sheet } from '../components/Sheet';
 import { LibraryStatsSheet } from './LibraryStatsSheet';
 import { ChangeThreadsSheet } from './ChangeThreadsSheet';
 import { SettingsSheet } from './SettingsSheet';
+import { useFolderStatus } from '../app/backupFolder';
+import { reconnectBackupFolder } from '../../storage/autoBackup';
+import { onRemoteChange, reconnectDrive } from '../../storage/sync/sync';
+import { useSyncState } from '../app/driveSync';
 import { ImportSheet } from './ImportSheet';
 import { readPatternFile } from './readPatternFile';
 import type { OxsResult } from '../../core/import/oxs';
@@ -41,6 +45,8 @@ export function LibraryScreen() {
   const [newOpen, setNewOpen] = useState(false);
   const [importing, setImporting] = useState<OxsResult | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const folder = useFolderStatus();
+  const sync = useSyncState();
   const brandCount = useThreadLibrary()
     .brands()
     .filter((b) => !b.derivedFrom).length;
@@ -64,6 +70,7 @@ export function LibraryScreen() {
 
   useEffect(() => {
     void load();
+    return onRemoteChange(() => void load());
   }, [load]);
 
   useEffect(() => {
@@ -162,7 +169,37 @@ export function LibraryScreen() {
       />
 
       <main className="library-body">
-        {reminder && (
+        {sync.enabled && sync.phase === 'needs-auth' && (
+          <div className="banner">
+            <Icon name="cloud" />
+            <span>Google Drive sync is paused until you sign in again</span>
+            <div className="spacer" />
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => void reconnectDrive().catch((e: Error) => setToast(e.message))}
+            >
+              Reconnect
+            </button>
+          </div>
+        )}
+
+        {folder.state === 'needs-permission' && (
+          <div className="banner">
+            <Icon name="folder" />
+            <span>Automatic backups to {folder.name} are paused</span>
+            <div className="spacer" />
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => void reconnectBackupFolder()}
+            >
+              Reconnect
+            </button>
+          </div>
+        )}
+
+        {reminder && folder.state !== 'ready' && (
           <div className="banner">
             <Icon name="download" />
             <span>

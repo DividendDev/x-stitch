@@ -133,4 +133,17 @@ describe('days', () => {
     ];
     expect(streakDays(s, day(9, 20))).toBe(1);
   });
+
+  it('counts only days meeting a goal when one is set', () => {
+    const s: Session[] = [
+      [6, 120],
+      [7, 60],
+      [8, 150],
+      [9, 100],
+      [10, 40],
+    ].map(([d, n]) => ({ start: day(d), end: day(d), stitches: n }));
+    expect(streakDays(s, day(10, 20), undefined, 100)).toBe(2); // today short of the goal: streak from yesterday
+    expect(streakDays(s, day(9, 20), undefined, 100)).toBe(2);
+    expect(streakDays(s, day(10, 20), undefined, 0)).toBe(5);
+  });
 });

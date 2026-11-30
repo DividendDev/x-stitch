@@ -1531,3 +1531,128 @@ button:disabled {
   background: var(--surface-2);
   line-height: 1.5;
 }
+
+.daychart-goal {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed var(--accent);
+  pointer-events: none;
+}
+
+.daychart-goal span {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  background: var(--surface);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.goal-input {
+  width: 6.5em;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.goal-input.on {
+  border-color: var(--accent);
+}
+
+/* Progress photos */
+.photos {
+  margin-top: 18px;
+}
+
+.photos header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.photos h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.photo-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px;
+  scroll-snap-type: x proximity;
+}
+
+.photo-strip li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.photo-strip button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  text-align: left;
+}
+
+.photo-strip img {
+  width: 112px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.photo-meta {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(16px + var(--sat)) 16px calc(16px + var(--sab));
+  background: rgba(15, 13, 12, 0.88);
+}
+
+.photo-viewer img {
+  max-width: 100%;
+  max-height: calc(100% - 64px);
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.photo-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 720px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.sheet-actions.start {
+  justify-content: flex-start;
+  margin-top: 8px;
+}
