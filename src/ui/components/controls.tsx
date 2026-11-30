@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { InfoTip } from './InfoTip';
 import { Icon, type IconName } from './Icon';
 
 export function IconButton({
@@ -34,16 +35,22 @@ export function IconButton({
 export function Field({
   label,
   value,
+  info,
   children,
 }: {
   label: string;
   value?: ReactNode;
+  /** Explanation shown from an "i" button next to the label. */
+  info?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="field">
       <div className="field-head">
-        <span className="field-label">{label}</span>
+        <span className="field-label">
+          {label}
+          {info && <InfoTip label={label}>{info}</InfoTip>}
+        </span>
         {value !== undefined && <span className="field-value">{value}</span>}
       </div>
       {children}

@@ -6,6 +6,8 @@ import { navigate } from '../app/router';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { chartThumbnail } from '../converter/image';
+import { checkQuality } from '../../core/pattern/quality';
+import { QualityCard } from '../components/QualityCard';
 
 /** Preview of a parsed pattern file; saving it opens the tracker. */
 export function ImportSheet({ result, onClose }: { result: OxsResult; onClose(): void }) {
@@ -26,6 +28,7 @@ export function ImportSheet({ result, onClose }: { result: OxsResult; onClose():
     [parsed],
   );
   useEffect(() => setTitle(parsed.title), [parsed]);
+  const quality = useMemo(() => checkQuality({ ...parsed, source: undefined }), [parsed]);
 
   const save = async () => {
     setSaving(true);
@@ -71,6 +74,7 @@ export function ImportSheet({ result, onClose }: { result: OxsResult; onClose():
           </p>
         </div>
       </div>
+      <QualityCard report={quality} />
       {warnings.length > 0 && (
         <ul className="import-warnings">
           {warnings.map((w) => (

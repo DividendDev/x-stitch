@@ -1677,3 +1677,142 @@ button:disabled {
   margin: 6px 0 0;
   font-size: 0.8rem;
 }
+
+/* "i" explanations next to settings */
+.field-head,
+.field.row,
+.panel-head,
+.adjust > summary {
+  position: relative;
+}
+
+.infotip-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  color: var(--muted);
+  font:
+    italic 700 11px/1 Georgia,
+    'Times New Roman',
+    serif;
+  vertical-align: 1px;
+  cursor: help;
+  /* A bigger invisible target for fingers. */
+  position: relative;
+}
+
+.infotip-btn::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+
+.infotip-btn:hover,
+.infotip-btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.infotip-bubble {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.82rem;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+
+/* Stitchability check */
+.quality {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.quality > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.quality > summary::-webkit-details-marker {
+  display: none;
+}
+
+.quality-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 700;
+  flex: none;
+}
+
+.quality.ok .quality-badge {
+  background: var(--sage);
+}
+
+.quality.warn .quality-badge {
+  background: #b7832f;
+}
+
+.quality.bad .quality-badge {
+  background: #b0432f;
+}
+
+.quality-title {
+  font-weight: 600;
+}
+
+.quality-sum {
+  flex-basis: 100%;
+  padding-left: 30px;
+  font-size: 0.82rem;
+}
+
+.quality ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quality li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 3px solid #b7832f;
+}
+
+.quality li.bad {
+  border-left-color: #b0432f;
+}
+
+.quality-fix {
+  color: var(--muted);
+}

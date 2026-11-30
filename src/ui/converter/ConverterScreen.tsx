@@ -41,6 +41,9 @@ import {
   type SourceImage,
 } from './image';
 import { KeyPanel } from './KeyPanel';
+import { InfoTip } from '../components/InfoTip';
+import { QualityCard } from '../components/QualityCard';
+import { checkQuality } from '../../core/pattern/quality';
 import { SYMBOLS } from '../../core/pattern/symbols';
 import { ThreadPicker } from './ThreadPicker';
 import { saveOverrides, useChartEditor, type EditTool } from './useChartEditor';
@@ -178,6 +181,18 @@ export function ConverterScreen() {
   const edited = useMemo(() => (result ? applyEdits(result, edits) : null), [result, edits]);
   const editor = useChartEditor(edited, canvasRef, selected, setSelected);
   const chart = editor.chart;
+  const quality = useMemo(
+    () =>
+      chart
+        ? checkQuality({
+            ...chart,
+            source: cropPx ? { width: cropPx.w, height: cropPx.h } : undefined,
+          })
+        : null,
+    // cropPx is rebuilt each render; its size is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chart, cropPx?.w, cropPx?.h],
+  );
   const model = useMemo(
     () => (chart ? { ...chart, fabric: fabricColour.rgb } : null),
     [chart, fabricColour],
@@ -501,7 +516,11 @@ export function ConverterScreen() {
           </section>
 
           <aside className="panel">
-            <Field label="Width" value={`${w} × ${h}`}>
+            <Field
+              label="Width"
+              value={`${w} × ${h}`}
+              info="How many stitches across the pattern is (the height follows the picture's shape). More stitches show more detail, but make a bigger piece that takes longer to stitch."
+            >
               <Slider
                 label="Width in stitches"
                 value={w}
@@ -510,7 +529,11 @@ export function ConverterScreen() {
                 onChange={setWidth}
               />
             </Field>
-            <Field label="Fabric" value={`${size.width.toFixed(1)} × ${size.height.toFixed(1)} cm`}>
+            <Field
+              label="Fabric"
+              value={`${size.width.toFixed(1)} × ${size.height.toFixed(1)} cm`}
+              info="The fabric's count: stitches per inch. Higher counts have smaller stitches, so the same pattern comes out smaller (the size shown). 14 is the usual choice to start with."
+            >
               <Segmented<number>
                 label="Fabric count"
                 value={fabric}
@@ -521,6 +544,7 @@ export function ConverterScreen() {
             <Field
               label="Colours"
               value={chart ? `${chart.palette.length} / ${maxColours}` : maxColours}
+              info="The most thread colours the pattern may use; each is at least one skein to buy. Often fewer are used: similar shades that match the same thread become one, and Cleanup drops colours left with only stray stitches. 'Slider up to' lets you allow more for detailed, photo-like pictures."
             >
               <Slider
                 label="Maximum colours"
@@ -546,7 +570,10 @@ export function ConverterScreen() {
               )}
             </Field>
             {convertibleBrands.length > 1 && (
-              <Field label="Thread brands">
+              <Field
+                label="Thread brands"
+                info="Which makers' threads to choose colours from. More brands give more shades, but you'll buy from more than one maker."
+              >
                 <div className="chips" role="group" aria-label="Thread brands">
                   {convertibleBrands.map((b) => {
                     const on =
@@ -578,11 +605,19 @@ export function ConverterScreen() {
                 }
               >
                 Only threads I own
+                <InfoTip label="Only threads I own">
+                  Use only threads in your stash (Threads, in the library), so you can start without
+                  buying anything. Needs at least two threads in the stash.
+                </InfoTip>
                 {ownedOnly && ownedCount < 2 && <span className="muted"> · stash is empty</span>}
               </span>
               <Toggle label="Only threads I own" checked={ownedOnly} onChange={setOwnedOnly} />
             </div>
-            <Field label="Cleanup" value={confetti === 0 ? 'Off' : confetti}>
+            <Field
+              label="Cleanup"
+              value={confetti === 0 ? 'Off' : confetti}
+              info="Removes 'confetti': lone stitches of a colour surrounded by other colours. Each needs its own thread start, so they are slow and fiddly. Higher values tidy more but can lose fine detail; 0 is off."
+            >
               <Slider
                 label="Confetti cleanup threshold"
                 value={confetti}
@@ -592,19 +627,30 @@ export function ConverterScreen() {
               />
             </Field>
             <div className="field row">
-              <span className="field-label">Dither</span>
+              <span className="field-label">
+                Dither
+                <InfoTip label="Dither">
+                  Scatters stitches of neighbouring colours to suggest shades in between, like dots
+                  in a printed photo. Smoother gradients, but far more lone stitches.
+                </InfoTip>
+              </span>
               <Toggle label="Dither" checked={dither} onChange={setDither} />
             </div>
             <div className="field row">
-              <span
-                className="field-label"
-                title="Mix two threads (one strand each) where that matches better"
-              >
+              <span className="field-label">
                 Allow blends
+                <InfoTip label="Allow blends">
+                  Lets the pattern use two different threads together in the needle (one strand of
+                  each) where that matches a colour noticeably better than any single thread.
+                </InfoTip>
               </span>
               <Toggle label="Allow blends" checked={blends} onChange={setBlends} />
             </div>
-            <Field label="Fabric colour" value={fabricColour.name}>
+            <Field
+              label="Fabric colour"
+              value={fabricColour.name}
+              info="The colour of the fabric you'll stitch on. Unstitched areas show it, so the preview and PDF look like the finished piece. Dark fabric suits light, bright pictures."
+            >
               <FabricPicker value={fabricColour} onChange={setFabricColour} />
             </Field>
             <AdjustPanel value={adjust} onChange={setAdjust} />
@@ -612,8 +658,16 @@ export function ConverterScreen() {
 
             {chart && (
               <>
+                {quality && <QualityCard report={quality} />}
                 <div className="panel-head">
-                  <span className="field-label">Threads</span>
+                  <span className="field-label">
+                    Threads
+                    <InfoTip label="Threads">
+                      The threads in this pattern, most used first. Tap one to highlight it, then
+                      replace it, merge it into another or leave it unstitched. Background leaves
+                      the colour around the edge unstitched, letting the fabric show.
+                    </InfoTip>
+                  </span>
                   {background !== null && (
                     <button
                       type="button"
