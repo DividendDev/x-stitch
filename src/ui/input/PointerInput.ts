@@ -178,7 +178,7 @@ export class PointerInput {
     if (e.pointerType === 'mouse') this.h.hover(p);
 
     switch (this.mode) {
-      case 'mark':
+      case 'mark': {
         if (e.pointerId !== this.owner) return;
         if (Math.hypot(p.x - this.start.x, p.y - this.start.y) > LONG_PRESS_SLOP) {
           clearTimeout(this.longPressTimer);
@@ -190,6 +190,7 @@ export class PointerInput {
           this.h.markMove(q.x, q.y);
         }
         break;
+      }
       case 'pan':
         if (e.pointerId === this.owner) this.h.pan(p.x - prev.x, p.y - prev.y);
         break;

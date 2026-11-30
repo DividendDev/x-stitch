@@ -1,30 +1,287 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Pattern, Progress } from '../../core/pattern/model';
-import { listPatterns } from '../../storage/repo';
+import { stitchCount } from '../../core/pattern/stats';
+import { backupDue, exportBackup, importBackup } from '../../storage/backup';
+import { deletePattern, listPatterns, savePattern } from '../../storage/repo';
 import { navigate } from '../app/router';
+import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
+import { Sheet } from '../components/Sheet';
+
+interface Item {
+  pattern: Pattern;
+  progress?: Progress;
+  total: number;
+  lastActive: number;
+}
 
 export function LibraryScreen() {
-  const [items, setItems] = useState<{ pattern: Pattern; progress?: Progress }[] | null>(null);
-  useEffect(() => {
-    void listPatterns().then(setItems);
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [menuFor, setMenuFor] = useState<Item | null>(null);
+  const [renaming, setRenaming] = useState<Item | null>(null);
+  const [deleting, setDeleting] = useState<Item | null>(null);
+  const [reminder, setReminder] = useState<{ days: number | null } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const restoreRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    const list = await listPatterns();
+    setItems(
+      list
+        .map(({ pattern, progress }) => ({
+          pattern,
+          progress,
+          total: stitchCount(pattern.cells),
+          lastActive: Math.max(pattern.updatedAt, progress?.updatedAt ?? 0),
+        }))
+        .sort((a, b) => b.lastActive - a.lastActive),
+    );
+    const due = await backupDue();
+    setReminder(due.due ? { days: due.days } : null);
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const backup = async () => {
+    try {
+      if (await exportBackup()) {
+        setReminder(null);
+        setToast('Backup saved');
+      }
+    } catch (e) {
+      setToast(`Backup failed: ${(e as Error).message}`);
+    }
+  };
+
+  const restore = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const r = await importBackup(file);
+      setToast(`Restored · ${r.added} new · ${r.updated} updated`);
+      await load();
+    } catch (e) {
+      setToast((e as Error).message);
+    }
+  };
+
   return (
     <div className="screen library">
       <header className="topbar">
+        <img
+          className="brand"
+          src={`${import.meta.env.BASE_URL}favicon.svg`}
+          alt=""
+          width={32}
+          height={32}
+        />
         <h1>X-Stitch</h1>
         <div className="spacer" />
+        <IconButton
+          icon="download"
+          label="Back up library"
+          onClick={backup}
+          disabled={!items?.length}
+        />
+        <IconButton
+          icon="upload"
+          label="Restore from backup"
+          onClick={() => restoreRef.current?.click()}
+        />
         <button type="button" className="btn primary" onClick={() => navigate({ name: 'new' })}>
           <Icon name="plus" size={20} /> New
         </button>
       </header>
-      <ul>
-        {items?.map(({ pattern }) => (
-          <li key={pattern.id}>
-            <a href={`#/p/${pattern.id}`}>{pattern.title}</a>
-          </li>
-        ))}
-      </ul>
+      <input
+        ref={restoreRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(e) => {
+          void restore(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+
+      <main className="library-body">
+        {reminder && (
+          <div className="banner">
+            <Icon name="download" />
+            <span>
+              {reminder.days === null ? 'No backup yet' : `Last backup ${reminder.days} days ago`}
+            </span>
+            <div className="spacer" />
+            <button type="button" className="btn primary" onClick={backup}>
+              Back up
+            </button>
+            <IconButton icon="close" label="Dismiss" onClick={() => setReminder(null)} />
+          </div>
+        )}
+
+        {items && items.length === 0 && (
+          <div className="empty">
+            <button
+              type="button"
+              className="dropzone-btn"
+              onClick={() => navigate({ name: 'new' })}
+            >
+              <Icon name="plus" size={48} />
+              <span>New pattern</span>
+            </button>
+          </div>
+        )}
+
+        <ul className="cards">
+          {items?.map((it) => {
+            const pct = it.total ? (100 * (it.progress?.doneCount ?? 0)) / it.total : 0;
+            return (
+              <li key={it.pattern.id} className="card">
+                <a className="card-link" href={`#/p/${it.pattern.id}`}>
+                  <div className="thumb">
+                    {it.pattern.thumbnail && <img src={it.pattern.thumbnail} alt="" />}
+                  </div>
+                  <div className="card-meta">
+                    <span className="card-title">{it.pattern.title}</span>
+                    <span className="muted">
+                      {it.pattern.width} × {it.pattern.height} · {it.pattern.palette.length}{' '}
+                      <Icon name="droplet" size={14} />
+                    </span>
+                  </div>
+                  <div className="card-progress">
+                    <div className="bar">
+                      <span style={{ width: `${pct}%`, background: 'var(--sage)' }} />
+                    </div>
+                    <span className="muted">
+                      {pct >= 99.95 ? 100 : pct.toFixed(pct < 10 ? 1 : 0)}%
+                    </span>
+                  </div>
+                </a>
+                <IconButton
+                  icon="more"
+                  label="More"
+                  className="card-more"
+                  onClick={() => setMenuFor(it)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </main>
+
+      {menuFor && (
+        <Sheet title={menuFor.pattern.title} onClose={() => setMenuFor(null)}>
+          <div className="menu">
+            <button
+              type="button"
+              onClick={() => navigate({ name: 'pattern', id: menuFor.pattern.id })}
+            >
+              <Icon name="stitch" /> Open
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRenaming(menuFor);
+                setMenuFor(null);
+              }}
+            >
+              <Icon name="pen" /> Rename
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                setDeleting(menuFor);
+                setMenuFor(null);
+              }}
+            >
+              <Icon name="trash" /> Delete
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {renaming && (
+        <RenameSheet
+          item={renaming}
+          onClose={() => setRenaming(null)}
+          onSave={async (title) => {
+            await savePattern({ ...renaming.pattern, title, updatedAt: Date.now() });
+            setRenaming(null);
+            await load();
+          }}
+        />
+      )}
+
+      {deleting && (
+        <Sheet title="Delete pattern" onClose={() => setDeleting(null)}>
+          <p className="confirm-text">
+            <strong>{deleting.pattern.title}</strong> and its progress will be removed from this
+            device.
+          </p>
+          <div className="sheet-actions">
+            <button type="button" className="btn" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={async () => {
+                await deletePattern(deleting.pattern.id);
+                setDeleting(null);
+                await load();
+              }}
+            >
+              <Icon name="trash" size={20} /> Delete
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
     </div>
+  );
+}
+
+function RenameSheet({
+  item,
+  onClose,
+  onSave,
+}: {
+  item: Item;
+  onClose(): void;
+  onSave(t: string): void;
+}) {
+  const [title, setTitle] = useState(item.pattern.title);
+  return (
+    <Sheet title="Rename" onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (title.trim()) onSave(title.trim());
+        }}
+      >
+        <input
+          className="search"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          autoFocus
+        />
+        <div className="sheet-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={!title.trim()}>
+            <Icon name="check" size={20} /> Save
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
