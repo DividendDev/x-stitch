@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "icons": "node scripts/gen-icons.mjs"
+    "icons": "node scripts/gen-icons.mjs",
+    "thread-pack": "node scripts/thread-pack/run.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",

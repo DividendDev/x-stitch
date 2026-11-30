@@ -9,6 +9,9 @@ import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
 import { LibraryStatsSheet } from './LibraryStatsSheet';
+import { ChangeThreadsSheet } from './ChangeThreadsSheet';
+import { SettingsSheet } from './SettingsSheet';
+import { useThreadLibrary } from '../app/threads';
 
 interface Item {
   pattern: Pattern;
@@ -25,6 +28,11 @@ export function LibraryScreen() {
   const [reminder, setReminder] = useState<{ days: number | null } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [changing, setChanging] = useState<Item | null>(null);
+  const brandCount = useThreadLibrary()
+    .brands()
+    .filter((b) => !b.derivedFrom).length;
   const restoreRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -104,6 +112,7 @@ export function LibraryScreen() {
           label="Restore from backup"
           onClick={() => restoreRef.current?.click()}
         />
+        <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
         <button type="button" className="btn primary" onClick={() => navigate({ name: 'new' })}>
           <Icon name="plus" size={20} /> New
         </button>
@@ -218,6 +227,17 @@ export function LibraryScreen() {
             >
               <Icon name="pen" /> Rename
             </button>
+            {brandCount > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChanging(menuFor);
+                  setMenuFor(null);
+                }}
+              >
+                <Icon name="swap" /> Change threads
+              </button>
+            )}
             <button
               type="button"
               className="danger"
@@ -277,6 +297,20 @@ export function LibraryScreen() {
             sessions: it.progress?.sessions ?? [],
           }))}
           onClose={() => setStatsOpen(false)}
+        />
+      )}
+
+      {settingsOpen && <SettingsSheet onClose={() => setSettingsOpen(false)} onToast={setToast} />}
+
+      {changing && (
+        <ChangeThreadsSheet
+          pattern={changing.pattern}
+          onClose={() => setChanging(null)}
+          onSave={async (p) => {
+            await savePattern(p);
+            setChanging(null);
+            await load();
+          }}
         />
       )}
 

@@ -46,25 +46,42 @@ describe('palette snapping', () => {
       expect(sorted[i].distance).toBeGreaterThanOrEqual(sorted[i - 1].distance);
   });
 
-  it('PaletteMatcher agrees with exhaustive CIEDE2000 search on a small palette', () => {
+  it('PaletteMatcher agrees with exhaustive CIEDE2000 search on random colours', () => {
+    let agree = 0;
+    let n = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const rand = mulberry32(seed);
+      const palette = Array.from({ length: 40 }, () => DMC[Math.floor(rand() * DMC.length)]);
+      const unique = [...new Map(palette.map((t) => [t.code, t])).values()];
+      const matcher = new PaletteMatcher(unique.map((t) => t.lab));
+      for (let i = 0; i < 1000; i++) {
+        const lab = rgbToLab(rand() * 255, rand() * 255, rand() * 255);
+        n++;
+        if (matcher.nearest(...lab) === nearestThread(...lab, unique).index) agree++;
+      }
+    }
+    expect(agree / n).toBeGreaterThan(0.998);
+  });
+
+  it('PaletteMatcher is near-exact for colours close to the palette (image pixels)', () => {
     const rand = mulberry32(3);
     const palette = Array.from({ length: 40 }, () => DMC[Math.floor(rand() * DMC.length)]);
     const unique = [...new Map(palette.map((t) => [t.code, t])).values()];
     const matcher = new PaletteMatcher(unique.map((t) => t.lab));
-    let agree = 0;
-    const N = 5000;
-    for (let i = 0; i < N; i++) {
-      const lab = rgbToLab(rand() * 255, rand() * 255, rand() * 255);
+    for (let i = 0; i < 5000; i++) {
+      const base = unique[Math.floor(rand() * unique.length)].lab;
+      const lab = [
+        base[0] + (rand() - 0.5) * 12,
+        base[1] + (rand() - 0.5) * 12,
+        base[2] + (rand() - 0.5) * 12,
+      ] as const;
       const exact = nearestThread(...lab, unique).index;
       const fast = matcher.nearest(...lab);
-      if (exact === fast) agree++;
-      else {
-        // Any disagreement must be a near tie.
-        const dFast = ciede2000(...lab, ...unique[fast].lab);
-        const dExact = ciede2000(...lab, ...unique[exact].lab);
-        expect(dFast - dExact).toBeLessThan(0.5);
+      if (exact !== fast) {
+        const gap =
+          ciede2000(...lab, ...unique[fast].lab) - ciede2000(...lab, ...unique[exact].lab);
+        expect(gap).toBeLessThan(0.5);
       }
     }
-    expect(agree / N).toBeGreaterThan(0.995);
   });
 });

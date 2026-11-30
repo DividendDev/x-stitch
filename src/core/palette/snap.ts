@@ -32,9 +32,11 @@ export function threadsByDistance(L: number, a: number, b: number, threads: read
 /**
  * Fast nearest-colour lookup against a small palette (the threads chosen for a
  * pattern). Pre-filters the K closest by CIE76, then picks the CIEDE2000
- * minimum among them. With K = 12 this agrees with the exhaustive CIEDE2000
- * search >99.9% of the time, and when it differs the chosen colour is within
- * ~0.1 ΔE00 of the true nearest. Palettes of ≤ K entries are searched exactly.
+ * minimum among them. With K = 20, on random sRGB colours against random
+ * 40-thread palettes, this agrees with the exhaustive CIEDE2000 search 99.95%
+ * of the time (worst gap seen 2.6 ΔE00, for colours far from every thread).
+ * Image pixels lie close to their own k-means palette, where it agrees
+ * essentially always. Palettes of ≤ K entries are searched exactly.
  */
 export class PaletteMatcher {
   private readonly labs: Float64Array;
@@ -43,7 +45,7 @@ export class PaletteMatcher {
   private readonly candIdx: Int32Array;
   private readonly candD: Float64Array;
 
-  constructor(labs: readonly (readonly [number, number, number])[], prefilter = 12) {
+  constructor(labs: readonly (readonly [number, number, number])[], prefilter = 20) {
     this.n = labs.length;
     this.labs = new Float64Array(this.n * 3);
     labs.forEach((l, i) => this.labs.set(l, i * 3));

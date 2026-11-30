@@ -10,3 +10,6 @@ Thumbs.db
 .vite/
 *.tsbuildinfo
 .claude/settings.local.json
+
+# Restricted thread charts (built locally, imported per device; never published)
+private-data/

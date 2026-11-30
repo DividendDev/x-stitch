@@ -66,3 +66,28 @@ describe('colour edits', () => {
     expect(Array.from(out.cells)).toEqual([0, 0, 1, 1, EMPTY, 0]);
   });
 });
+
+describe('edits on partial stitches, backstitch and knots', () => {
+  it('remaps every layer when merging', () => {
+    const chart = {
+      width: 2,
+      height: 1,
+      cells: Uint16Array.from([0, 2]),
+      palette: [0, 1, 2].map((i) => ({
+        thread: { brand: 'DMC', code: String(310 + i) },
+        name: String(i),
+        rgb: [i, i, i] as [number, number, number],
+        symbol: 'x',
+      })),
+      partials: [{ x: 0, y: 0, palette: 1, kind: 'half' as const, dir: '/' as const }],
+      backstitches: [{ x1: 0, y1: 0, x2: 1, y2: 1, palette: 2 }],
+      knots: [{ x: 1, y: 1, palette: 1 }],
+    };
+    const m = mergeColours(chart, 1, 2);
+    expect(m.palette).toHaveLength(2);
+    expect(Array.from(m.cells)).toEqual([0, 1]);
+    expect(m.partials![0].palette).toBe(1);
+    expect(m.backstitches![0].palette).toBe(1);
+    expect(m.knots![0].palette).toBe(1);
+  });
+});

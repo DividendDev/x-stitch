@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS, heightForWidth, type ConvertResult } from '../../core
 import { savePattern, newId } from '../../storage/repo';
 import { CancelledError, ConvertClient } from '../../workers/convertClient';
 import { navigate } from '../app/router';
+import { useSetting } from '../app/settings';
+import { useThreadLibrary } from '../app/threads';
 import { PatternCanvas } from '../canvas/PatternCanvas';
 import type { RenderOptions } from '../canvas/renderer';
 import { Field, IconButton, Segmented, Slider, Toggle } from '../components/controls';
@@ -44,6 +46,21 @@ export function ConverterScreen() {
   const [picking, setPicking] = useState(false);
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
+  const [brands, setBrands] = useSetting<string[]>('convertBrands', ['DMC']);
+  const lib = useThreadLibrary();
+  const convertibleBrands = lib.brands().filter((b) => !b.derivedFrom);
+  const activeBrands = brands.filter((b) => convertibleBrands.some((c) => c.id === b));
+  const brandKey = activeBrands.join('|');
+  const threadList = useMemo(() => {
+    const ids = brandKey ? brandKey.split('|') : ['DMC'];
+    if (ids.length === 1 && ids[0] === 'DMC') return undefined;
+    return lib.threads(ids).map((t) => ({
+      brand: t.brand,
+      code: t.code,
+      name: t.name,
+      rgb: [...t.rgb] as [number, number, number],
+    }));
+  }, [lib, brandKey]);
   const clientRef = useRef<ConvertClient | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -72,14 +89,18 @@ export function ConverterScreen() {
       setBusy(true);
       setError(null);
       clientRef
-        .current!.convert(cropRaster(source, crop), {
-          width: w,
-          height: h,
-          maxColours,
-          dither,
-          confetti,
-          seed: 1,
-        })
+        .current!.convert(
+          cropRaster(source, crop),
+          {
+            width: w,
+            height: h,
+            maxColours,
+            dither,
+            confetti,
+            seed: 1,
+          },
+          threadList,
+        )
         .then((r) => {
           setResult(r);
           setBusy(false);
@@ -91,7 +112,7 @@ export function ConverterScreen() {
         });
     }, 140);
     return () => clearTimeout(t);
-  }, [source, crop, w, h, maxColours, dither, confetti]);
+  }, [source, crop, w, h, maxColours, dither, confetti, threadList]);
 
   const chart = useMemo(() => (result ? applyEdits(result, edits) : null), [result, edits]);
   const counts = useMemo(
@@ -148,7 +169,7 @@ export function ConverterScreen() {
       source: {
         kind: 'image',
         name: source.name,
-        settings: { crop, width: w, maxColours, dither, confetti, edits },
+        settings: { crop, width: w, maxColours, dither, confetti, edits, brands: activeBrands },
       },
       thumbnail: chartThumbnail(chart.width, chart.height, chart.cells, chart.palette),
       createdAt: now,
@@ -161,7 +182,20 @@ export function ConverterScreen() {
       setError(`Save failed: ${String(e)}`);
       setSaving(false);
     }
-  }, [chart, source, saving, title, fabric, crop, w, maxColours, dither, confetti, edits]);
+  }, [
+    chart,
+    source,
+    saving,
+    title,
+    fabric,
+    crop,
+    w,
+    maxColours,
+    dither,
+    confetti,
+    edits,
+    activeBrands,
+  ]);
 
   const size = finishedSizeCm(w, h, fabric);
   const selectedEntry = chart && selected !== null ? chart.palette[selected] : null;
@@ -283,6 +317,31 @@ export function ConverterScreen() {
                 onChange={setMaxColours}
               />
             </Field>
+            {convertibleBrands.length > 1 && (
+              <Field label="Thread brands">
+                <div className="chips" role="group" aria-label="Thread brands">
+                  {convertibleBrands.map((b) => {
+                    const on =
+                      activeBrands.includes(b.id) || (!activeBrands.length && b.id === 'DMC');
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-pressed={on}
+                        className={`chip ${on ? 'on' : ''}`}
+                        onClick={() => {
+                          const cur = activeBrands.length ? activeBrands : ['DMC'];
+                          const next = on ? cur.filter((x) => x !== b.id) : [...cur, b.id];
+                          if (next.length) setBrands(next);
+                        }}
+                      >
+                        {b.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
             <Field label="Cleanup" value={confetti === 0 ? 'Off' : confetti}>
               <Slider
                 label="Confetti cleanup threshold"
@@ -327,7 +386,8 @@ export function ConverterScreen() {
       {picking && selectedEntry && (
         <ThreadPicker
           near={selectedEntry.rgb}
-          exclude={selectedEntry.thread.code}
+          exclude={threadKey(selectedEntry.thread)}
+          brand={selectedEntry.thread.brand}
           onClose={() => setPicking(false)}
           onPick={(t) => {
             setEdits((e) => [

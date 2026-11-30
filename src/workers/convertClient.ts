@@ -1,6 +1,8 @@
 import type { ConvertResult, ConvertSettings, ConvertStage } from '../core/pipeline';
 import type { RasterImage } from '../core/image/raster';
-import type { ConvertRequest, ConvertResponse } from './convert.worker';
+import type { ConvertRequest, ConvertResponse, WorkerThread } from './convert.worker';
+
+export type { WorkerThread };
 
 export class CancelledError extends Error {
   constructor() {
@@ -20,6 +22,7 @@ export class ConvertClient {
   convert(
     image: RasterImage,
     settings: ConvertSettings,
+    threads?: WorkerThread[],
     onStage?: (s: ConvertStage) => void,
   ): Promise<ConvertResult> {
     if (this.pending) {
@@ -56,7 +59,7 @@ export class ConvertClient {
         height: image.height,
         data: new Uint8ClampedArray(image.data),
       };
-      const req: ConvertRequest = { id, image: copy, settings };
+      const req: ConvertRequest = { id, image: copy, settings, threads };
       worker.postMessage(req, [copy.data.buffer]);
     });
   }

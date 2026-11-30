@@ -1,6 +1,8 @@
 import type { PaletteEntry } from '../../core/pattern/model';
 import { Icon } from '../components/Icon';
 import { Swatch } from '../components/controls';
+import { EquivalentNote } from '../components/ThreadLabel';
+import { threadCode, useEquivalentBrand } from '../components/threadText';
 
 export function KeyPanel({
   palette,
@@ -21,6 +23,7 @@ export function KeyPanel({
   onReplace(): void;
   onCancel(): void;
 }) {
+  const eqBrand = useEquivalentBrand();
   return (
     <div className="key">
       <ul className={`key-list ${merging ? 'merging' : ''}`}>
@@ -33,8 +36,10 @@ export function KeyPanel({
               disabled={merging && selected === i}
             >
               <Swatch rgb={p.rgb} symbol={p.symbol} />
-              <span className="code">{p.thread.code}</span>
-              <span className="name">{p.name}</span>
+              <span className="code">{threadCode(p)}</span>
+              <span className="name">
+                {p.name} <EquivalentNote entry={p} brand={eqBrand} />
+              </span>
               <span className="count">{counts[i]?.toLocaleString()}</span>
             </button>
             {selected === i && (

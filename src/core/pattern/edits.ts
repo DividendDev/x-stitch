@@ -1,4 +1,13 @@
-import { EMPTY, threadKey, type PaletteEntry, type RGBTuple, type ThreadRef } from './model';
+import {
+  EMPTY,
+  threadKey,
+  type Backstitch,
+  type Knot,
+  type PaletteEntry,
+  type PartStitch,
+  type RGBTuple,
+  type ThreadRef,
+} from './model';
 
 /** The part of a pattern that colour edits touch. */
 export interface Chart {
@@ -6,6 +15,25 @@ export interface Chart {
   height: number;
   palette: PaletteEntry[];
   cells: Uint16Array;
+  partials?: PartStitch[];
+  backstitches?: Backstitch[];
+  knots?: Knot[];
+}
+
+/** Apply a palette index remap to every stitch layer. */
+function remapLayers<T extends Chart>(chart: T, remap: Uint16Array): Partial<Chart> {
+  const cells = new Uint16Array(chart.cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const c = chart.cells[i];
+    cells[i] = c === EMPTY ? EMPTY : remap[c];
+  }
+  const out: Partial<Chart> = { cells };
+  if (chart.partials)
+    out.partials = chart.partials.map((p) => ({ ...p, palette: remap[p.palette] }));
+  if (chart.backstitches)
+    out.backstitches = chart.backstitches.map((b) => ({ ...b, palette: remap[b.palette] }));
+  if (chart.knots) out.knots = chart.knots.map((k) => ({ ...k, palette: remap[k.palette] }));
+  return out;
 }
 
 export interface ThreadInfo {
@@ -27,12 +55,11 @@ export function mergeColours<T extends Chart>(chart: T, from: number, into: numb
   const remap = new Uint16Array(n);
   for (let i = 0, j = 0; i < n; i++) remap[i] = i === from ? 0 : j++;
   remap[from] = remap[into];
-  const cells = new Uint16Array(chart.cells.length);
-  for (let i = 0; i < cells.length; i++) {
-    const c = chart.cells[i];
-    cells[i] = c === EMPTY ? EMPTY : remap[c];
-  }
-  return { ...chart, cells, palette: chart.palette.filter((_, i) => i !== from) };
+  return {
+    ...chart,
+    ...remapLayers(chart, remap),
+    palette: chart.palette.filter((_, i) => i !== from),
+  };
 }
 
 /**
@@ -50,6 +77,7 @@ export function replaceThread<T extends Chart>(chart: T, index: number, thread: 
           thread: { brand: thread.brand, code: thread.code },
           name: thread.name,
           rgb: [...thread.rgb] as RGBTuple,
+          blend: undefined,
         }
       : p,
   );
