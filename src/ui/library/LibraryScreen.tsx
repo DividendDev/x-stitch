@@ -14,6 +14,9 @@ import { Sheet } from '../components/Sheet';
 import { LibraryStatsSheet } from './LibraryStatsSheet';
 import { ChangeThreadsSheet } from './ChangeThreadsSheet';
 import { SettingsSheet } from './SettingsSheet';
+import { ImportSheet } from './ImportSheet';
+import { readPatternFile } from './readPatternFile';
+import type { OxsResult } from '../../core/import/oxs';
 import { useThreadLibrary } from '../app/threads';
 
 interface Item {
@@ -35,6 +38,9 @@ export function LibraryScreen() {
   const [statsOpen, setStatsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [changing, setChanging] = useState<Item | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [importing, setImporting] = useState<OxsResult | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
   const brandCount = useThreadLibrary()
     .brands()
     .filter((b) => !b.derivedFrom).length;
@@ -74,6 +80,16 @@ export function LibraryScreen() {
       }
     } catch (e) {
       setToast(`Backup failed: ${(e as Error).message}`);
+    }
+  };
+
+  const openPatternFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setImporting(await readPatternFile(file));
+      setNewOpen(false);
+    } catch (e) {
+      setToast((e as Error).message);
     }
   };
 
@@ -119,7 +135,7 @@ export function LibraryScreen() {
         />
         <IconButton icon="spool" label="Threads" onClick={() => navigate({ name: 'threads' })} />
         <IconButton icon="gear" label="Settings" onClick={() => setSettingsOpen(true)} />
-        <button type="button" className="btn primary" onClick={() => navigate({ name: 'new' })}>
+        <button type="button" className="btn primary" onClick={() => setNewOpen(true)}>
           <Icon name="plus" size={20} /> New
         </button>
       </header>
@@ -130,6 +146,17 @@ export function LibraryScreen() {
         hidden
         onChange={(e) => {
           void restore(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+
+      <input
+        ref={importRef}
+        type="file"
+        accept=".oxs,.xml,application/xml,text/xml"
+        hidden
+        onChange={(e) => {
+          void openPatternFile(e.target.files?.[0]);
           e.target.value = '';
         }}
       />
@@ -151,11 +178,7 @@ export function LibraryScreen() {
 
         {items && items.length === 0 && (
           <div className="empty">
-            <button
-              type="button"
-              className="dropzone-btn"
-              onClick={() => navigate({ name: 'new' })}
-            >
+            <button type="button" className="dropzone-btn" onClick={() => setNewOpen(true)}>
               <Icon name="plus" size={48} />
               <span>New pattern</span>
             </button>
@@ -199,6 +222,19 @@ export function LibraryScreen() {
         </ul>
       </main>
 
+      {newOpen && (
+        <Sheet title="New pattern" onClose={() => setNewOpen(false)}>
+          <div className="menu">
+            <button type="button" onClick={() => navigate({ name: 'new' })}>
+              <Icon name="image" /> From a picture
+            </button>
+            <button type="button" onClick={() => importRef.current?.click()}>
+              <Icon name="upload" /> Open a pattern file (.oxs)
+            </button>
+          </div>
+        </Sheet>
+      )}
+      {importing && <ImportSheet result={importing} onClose={() => setImporting(null)} />}
       {shopFor && <ShoppingListSheet pattern={shopFor} onClose={() => setShopFor(null)} />}
 
       {exportFor && (
