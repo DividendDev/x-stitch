@@ -48,10 +48,12 @@ export interface RenderOptions {
   crosshair?: boolean;
   /** Printed page boundaries to outline. */
   pages?: ChartPage[] | null;
+  /** Cells to pick out (1); every other stitch fades, as for an out-of-focus colour. */
+  highlight?: Uint8Array | null;
 }
 
 /** Options that change how tiles are drawn (the rest only affect overlays). */
-const TILE_OPTIONS = ['mode', 'focus', 'theme', 'symbolScale', 'boldSymbols'] as const;
+const TILE_OPTIONS = ['mode', 'focus', 'theme', 'symbolScale', 'boldSymbols', 'highlight'] as const;
 
 interface Palette {
   bg: string;
@@ -353,6 +355,13 @@ export class PatternRenderer {
     });
   }
 
+  /** Whether the stitch in cell i, of palette colour c, is faded back. */
+  private dimmed(i: number, c: number): boolean {
+    const hl = this.opts.highlight;
+    if (hl && hl.length === this.model!.cells.length && !hl[i]) return true;
+    return this.opts.focus !== null && this.opts.focus !== c;
+  }
+
   private fillFor(i: number): number {
     const m = this.model!;
     const c = m.cells[i];
@@ -363,11 +372,11 @@ export class PatternRenderer {
       const p = m.partials![parts[0]];
       if (p.palette >= this.swatches.length) return this.fabricPx;
       const pale = m.partialsDone ? !m.partialsDone[parts[0]] : this.opts.mode === 'symbol';
-      const dim = this.opts.focus !== null && this.opts.focus !== p.palette;
+      const dim = this.dimmed(i, p.palette);
       return this.fillColours[p.palette * 4 + (pale ? 1 : 0) + (dim ? 2 : 0)];
     }
     const pale = m.done ? !m.done[i] : this.opts.mode === 'symbol';
-    const dim = this.opts.focus !== null && this.opts.focus !== c;
+    const dim = this.dimmed(i, c);
     return this.fillColours[c * 4 + (pale ? 1 : 0) + (dim ? 2 : 0)];
   }
 
@@ -794,7 +803,6 @@ export class PatternRenderer {
 
     const symbols =
       this.opts.mode === 'symbol' || (this.opts.mode === 'auto' && b >= SYMBOL_BUCKET);
-    const focus = this.opts.focus;
     const done = m.done;
 
     // Part stitches: bare fabric with the stitch shapes on top.
@@ -826,7 +834,7 @@ export class PatternRenderer {
           if (!done[i] || c === EMPTY) continue;
           const sw = this.swatches[c];
           if (!sw) continue;
-          ctx.strokeStyle = focus !== null && focus !== c ? 'rgba(0,0,0,0.08)' : sw.doneInk;
+          ctx.strokeStyle = this.dimmed(i, c) ? 'rgba(0,0,0,0.08)' : sw.doneInk;
           const px = (x - x0) * b;
           const py = (y - y0) * b;
           ctx.beginPath();
@@ -850,7 +858,7 @@ export class PatternRenderer {
           if (c === EMPTY || (done && done[i])) continue;
           const p = m.palette[c];
           if (!p) continue;
-          const dim = focus !== null && focus !== c;
+          const dim = this.dimmed(i, c);
           ctx.fillStyle = dim ? 'rgba(60,50,40,0.12)' : this.swatches[c].ink;
           ctx.fillText(p.symbol, (x - x0 + 0.5) * b, (y - y0 + 0.54) * b);
         }

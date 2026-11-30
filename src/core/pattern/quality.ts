@@ -27,8 +27,19 @@ export interface QualityReport {
   lonePct: number;
   /** Pairs of colours hard to tell apart once stitched. */
   similarPairs: number;
+  /** Those pairs as palette indices, closest first. */
+  similar: SimilarPair[];
   /** Colours with very few stitches. */
   rareColours: number;
+  /** Those colours as palette indices. */
+  rare: number[];
+}
+
+export interface SimilarPair {
+  a: number;
+  b: number;
+  /** CIEDE2000 between them. */
+  dE: number;
 }
 
 export interface QualityInput {
@@ -50,9 +61,9 @@ export const RARE_STITCHES = 15;
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** Stitches whose 8 neighbours are all other colours (or fabric). */
-export function countLoneStitches(cells: Uint16Array, width: number, height: number): number {
-  let lone = 0;
+/** 1 for each stitch whose 8 neighbours are all other colours (or fabric). */
+export function loneStitchMask(cells: Uint16Array, width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(cells.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const c = cells[y * width + x];
@@ -69,10 +80,24 @@ export function countLoneStitches(cells: Uint16Array, width: number, height: num
           }
         }
       }
-      if (alone) lone++;
+      if (alone) mask[y * width + x] = 1;
     }
   }
-  return lone;
+  return mask;
+}
+
+export function countLoneStitches(cells: Uint16Array, width: number, height: number): number {
+  let n = 0;
+  for (const v of loneStitchMask(cells, width, height)) n += v;
+  return n;
+}
+
+/** 1 for each stitch of one of the given palette colours. */
+export function colourMask(cells: Uint16Array, colours: Iterable<number>): Uint8Array {
+  const want = new Set(colours);
+  const mask = new Uint8Array(cells.length);
+  for (let i = 0; i < cells.length; i++) if (want.has(cells[i])) mask[i] = 1;
+  return mask;
 }
 
 export function checkQuality(input: QualityInput): QualityReport {
@@ -101,12 +126,15 @@ export function checkQuality(input: QualityInput): QualityReport {
   // 2. Shades too close to tell apart.
   const used = [...counts.keys()].filter((i) => counts[i] > 0);
   const labs = used.map((i) => rgbToLab(palette[i].rgb[0], palette[i].rgb[1], palette[i].rgb[2]));
-  let similarPairs = 0;
+  const similar: SimilarPair[] = [];
   for (let a = 0; a < labs.length; a++)
     for (let b = a + 1; b < labs.length; b++) {
       const [p, q] = [labs[a], labs[b]];
-      if (ciede2000(p[0], p[1], p[2], q[0], q[1], q[2]) < SIMILAR_DE) similarPairs++;
+      const dE = ciede2000(p[0], p[1], p[2], q[0], q[1], q[2]);
+      if (dE < SIMILAR_DE) similar.push({ a: used[a], b: used[b], dE });
     }
+  similar.sort((x, y) => x.dE - y.dE);
+  const similarPairs = similar.length;
   if (similarPairs >= 3)
     issues.push({
       id: 'similar',
@@ -119,7 +147,8 @@ export function checkQuality(input: QualityInput): QualityReport {
 
   // 3. Colours bought for a handful of stitches.
   const rareLimit = Math.max(RARE_STITCHES, Math.round(stitches * 0.001));
-  const rareColours = used.filter((i) => counts[i] < rareLimit).length;
+  const rare = used.filter((i) => counts[i] < rareLimit);
+  const rareColours = rare.length;
   if (rareColours >= 3)
     issues.push({
       id: 'rare',
@@ -147,5 +176,5 @@ export function checkQuality(input: QualityInput): QualityReport {
     : issues.length
       ? 'warn'
       : 'ok';
-  return { level, issues, stitches, lonePct, similarPairs, rareColours };
+  return { level, issues, stitches, lonePct, similarPairs, similar, rareColours, rare };
 }

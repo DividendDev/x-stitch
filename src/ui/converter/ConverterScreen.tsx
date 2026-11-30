@@ -43,8 +43,8 @@ import {
 import { KeyPanel } from './KeyPanel';
 import { EstimateCard } from './EstimateCard';
 import { InfoTip } from '../components/InfoTip';
-import { QualityCard } from '../components/QualityCard';
-import { checkQuality } from '../../core/pattern/quality';
+import { QualityCard, type QualityHighlight } from '../components/QualityCard';
+import { checkQuality, colourMask, loneStitchMask } from '../../core/pattern/quality';
 import { SYMBOLS } from '../../core/pattern/symbols';
 import { ThreadPicker } from './ThreadPicker';
 import { saveOverrides, useChartEditor, type EditTool } from './useChartEditor';
@@ -266,13 +266,42 @@ export function ConverterScreen() {
     () => (chart ? countByColour(chart.cells, chart.palette.length) : []),
     [chart],
   );
+  // A stitchability problem picked out on the chart.
+  const [issueShown, setIssueShown] = useState<QualityHighlight | null>(null);
+  const highlight = useMemo(() => {
+    if (!chart || !issueShown || !quality) return null;
+    if (issueShown.id === 'confetti') return loneStitchMask(chart.cells, chart.width, chart.height);
+    if (issueShown.id === 'rare') return colourMask(chart.cells, quality.rare);
+    const pairs =
+      issueShown.pair === undefined ? quality.similar : [quality.similar[issueShown.pair]];
+    return colourMask(
+      chart.cells,
+      pairs.filter(Boolean).flatMap((s) => [s.a, s.b]),
+    );
+  }, [chart, issueShown, quality]);
+  // Picking a thread takes over from a shown problem.
+  useEffect(() => {
+    if (selected !== null) setIssueShown(null);
+  }, [selected]);
+  // A problem that has gone (fixed, or settings changed) stops being shown.
+  useEffect(() => {
+    if (!issueShown || !quality) return;
+    const still =
+      issueShown.id === 'similar'
+        ? issueShown.pair === undefined
+          ? quality.similar.length > 0
+          : issueShown.pair < quality.similar.length
+        : quality.issues.some((i) => i.id === issueShown.id);
+    if (!still) setIssueShown(null);
+  }, [issueShown, quality]);
   const renderOptions = useMemo<RenderOptions>(
     // Painting with a thread shouldn't fade the rest of the chart.
     () => ({
       mode: view === 'symbol' ? 'symbol' : 'colour',
-      focus: editor.tool === 'pan' ? selected : null,
+      focus: editor.tool === 'pan' && !highlight ? selected : null,
+      highlight,
     }),
-    [view, selected, editor.tool],
+    [view, selected, editor.tool, highlight],
   );
 
   const pickFile = async (file: File | undefined) => {
@@ -631,7 +660,7 @@ export function ConverterScreen() {
             <Field
               label="Cleanup"
               value={confetti === 0 ? 'Off' : confetti}
-              info="Removes 'confetti': lone stitches of a colour surrounded by other colours. Each needs its own thread start, so they are slow and fiddly. Higher values tidy more but can lose fine detail; 0 is off."
+              info="Removes 'confetti': specks of up to this many stitches of a colour, surrounded by other colours, are stitched in the colour around them instead. Each speck needs its own thread start, so they are slow and fiddly. Higher values tidy more but can lose fine detail; 0 is off. It rarely changes how many threads you need, since a colour only goes if every patch of it is a speck: use Colours for that."
             >
               <Slider
                 label="Confetti cleanup threshold"
@@ -673,7 +702,27 @@ export function ConverterScreen() {
 
             {chart && (
               <>
-                {quality && <QualityCard report={quality} />}
+                {quality && (
+                  <QualityCard
+                    report={quality}
+                    palette={chart.palette}
+                    counts={counts}
+                    active={issueShown}
+                    onHighlight={(h) => {
+                      setIssueShown(h);
+                      if (h) setSelected(null);
+                    }}
+                    onMerge={(from, into) => {
+                      const a = editRef(chart.palette[from]);
+                      const b = editRef(chart.palette[into]);
+                      setEdits((all) => [
+                        ...all,
+                        { kind: 'merge', ...a, into: b.from, intoBlend: b.fromBlend },
+                      ]);
+                      setSelected(null);
+                    }}
+                  />
+                )}
                 {estimateInput && <EstimateCard chart={estimateInput} />}
                 <div className="panel-head">
                   <span className="field-label">

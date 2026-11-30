@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY, type RGBTuple } from '../../../src/core/pattern/model';
-import { checkQuality, countLoneStitches } from '../../../src/core/pattern/quality';
+import {
+  checkQuality,
+  colourMask,
+  countLoneStitches,
+  loneStitchMask,
+} from '../../../src/core/pattern/quality';
 
 const grid = (rows: string[]) => {
   const width = rows[0].length;
@@ -20,6 +25,14 @@ describe('stitchability check', () => {
     expect(countLoneStitches(g.cells, g.width, g.height)).toBe(1);
     const diag = grid(['0.', '.0']);
     expect(countLoneStitches(diag.cells, diag.width, diag.height)).toBe(0);
+  });
+
+  it('marks the cells behind each problem', () => {
+    const g = grid(['00.1', '0..2', '...2']);
+    expect([...loneStitchMask(g.cells, g.width, g.height)]).toEqual([
+      0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    expect([...colourMask(g.cells, [2, 1])]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
   });
 
   it('passes a clean pattern', () => {
@@ -58,6 +71,10 @@ describe('stitchability check', () => {
     const g = grid(Array.from({ length: 10 }, (_, y) => String(y % 4).repeat(40)));
     const r = checkQuality({ ...g, palette: near });
     expect(r.similarPairs).toBe(6);
+    expect(r.similar).toHaveLength(6);
+    // Closest first: neighbours one step apart before those three apart.
+    expect(r.similar[0].dE).toBeLessThanOrEqual(r.similar[5].dE);
+    expect(r.similar[5]).toMatchObject({ a: 0, b: 3 });
     expect(r.issues.map((i) => i.id)).toEqual(['similar']);
 
     const rare = grid([
@@ -68,6 +85,7 @@ describe('stitchability check', () => {
     ]);
     const rr = checkQuality({ ...rare, palette: DISTINCT });
     expect(rr.rareColours).toBe(3);
+    expect(rr.rare).toEqual([1, 2, 3]);
     expect(rr.issues.find((i) => i.id === 'rare')).toBeTruthy();
   });
 
