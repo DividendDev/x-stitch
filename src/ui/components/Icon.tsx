@@ -26,6 +26,7 @@ const PATHS = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   share: 'M12 3v12M8 7l4-4 4 4M5 12v8h14v-8',
   stitch: 'M5 5l14 14M19 5L5 19',
+  chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
   refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
 } as const;
 

@@ -9,6 +9,7 @@ import {
   type Change,
   type StitchChange,
 } from '../../core/progress/tracker';
+import { recordActivity, type Session } from '../../core/stats/sessions';
 import { getPattern, getProgress, saveProgress } from '../../storage/repo';
 import { exportPdf } from '../app/exportPdf';
 import { navigate } from '../app/router';
@@ -23,6 +24,7 @@ import type { DisplayMode, RenderModel, RenderOptions } from '../canvas/renderer
 import { IconButton, Segmented, Toggle } from '../components/controls';
 import { Sheet } from '../components/Sheet';
 import { useShortcuts } from '../input/keyboard';
+import { StatsSheet } from './StatsSheet';
 import { ThreadDrawer } from './ThreadDrawer';
 
 type Tool = 'stitch' | 'park';
@@ -31,6 +33,7 @@ interface Loaded {
   pattern: Pattern;
   state: ProgressState;
   model: RenderModel;
+  sessions: Session[];
 }
 
 export function TrackerScreen({ id }: { id: string }) {
@@ -57,7 +60,7 @@ export function TrackerScreen({ id }: { id: string }) {
         done: state.done,
         parked: state.parked,
       };
-      setLoaded({ pattern, state, model });
+      setLoaded({ pattern, state, model, sessions: progress.sessions ?? [] });
     })();
     return () => {
       live = false;
@@ -68,7 +71,7 @@ export function TrackerScreen({ id }: { id: string }) {
   return <Tracker {...loaded} />;
 }
 
-function Tracker({ pattern, state, model }: Loaded) {
+function Tracker({ pattern, state, model, sessions: initialSessions }: Loaded) {
   const canvasRef = useRef<PatternCanvasHandle>(null);
   const history = useRef(new History<Change>()).current;
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -80,6 +83,8 @@ function Tracker({ pattern, state, model }: Loaded) {
   const [displayMode, setDisplayMode] = useSetting<DisplayMode>('displayMode', 'auto');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const sessions = useRef(initialSessions);
 
   // --- autosave: every committed change is written; writes are coalesced. ---
   const saving = useRef<Promise<unknown> | null>(null);
@@ -94,6 +99,7 @@ function Tracker({ pattern, state, model }: Loaded) {
         done: state.done,
         doneCount: state.doneCount,
         parked: state.parked,
+        sessions: sessions.current,
         updatedAt: Date.now(),
       })
         .catch((e) => console.error('autosave failed', e))
@@ -113,19 +119,29 @@ function Tracker({ pattern, state, model }: Loaded) {
   }, []);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
+  /** Log net stitches for time and pace stats (undo counts as negative). */
+  const record = useCallback((change: Change, backwards: boolean) => {
+    if (change.kind !== 'stitch') return;
+    let delta = 0;
+    for (let k = 0; k < change.indices.length; k++) delta += change.after[k] - change.before[k];
+    sessions.current = recordActivity(sessions.current, Date.now(), backwards ? -delta : delta);
+  }, []);
+
   const commit = useCallback(
     (change: Change | null) => {
       if (!change) return;
       history.push(change);
+      record(change, false);
       persist();
       refresh();
     },
-    [history, persist, refresh],
+    [history, record, persist, refresh],
   );
 
   const applyChange = useCallback(
     (change: Change, backwards: boolean) => {
       const touched = state.apply(change, backwards);
+      record(change, backwards);
       if (change.kind === 'park') {
         model.parked = state.parked;
         canvasRef.current?.overlayChanged();
@@ -133,7 +149,7 @@ function Tracker({ pattern, state, model }: Loaded) {
       persist();
       refresh();
     },
-    [state, model, persist, refresh],
+    [state, model, record, persist, refresh],
   );
 
   const undo = useCallback(() => {
@@ -290,9 +306,15 @@ function Tracker({ pattern, state, model }: Loaded) {
       <header className="topbar">
         <IconButton icon="back" label="Library" onClick={() => navigate({ name: 'library' })} />
         <h1>{pattern.title}</h1>
-        <span className="progress-pill" title={`${state.doneCount} / ${state.totalCount}`}>
+        <button
+          type="button"
+          className="progress-pill"
+          title={`${state.doneCount} / ${state.totalCount}`}
+          aria-label="Stats"
+          onClick={() => setStatsOpen(true)}
+        >
           {pct > 0 && pct < 0.1 ? '<0.1' : pct.toFixed(1)}%
-        </span>
+        </button>
         <div className="spacer" />
         <IconButton icon="undo" label="Undo (Ctrl+Z)" onClick={undo} disabled={!history.canUndo} />
         <IconButton icon="redo" label="Redo (Ctrl+Y)" onClick={redo} disabled={!history.canRedo} />
@@ -354,6 +376,15 @@ function Tracker({ pattern, state, model }: Loaded) {
           />
         </aside>
       </div>
+
+      {statsOpen && (
+        <StatsSheet
+          pattern={pattern}
+          state={state}
+          sessions={sessions.current}
+          onClose={() => setStatsOpen(false)}
+        />
+      )}
 
       {settingsOpen && (
         <Sheet title="Settings" onClose={() => setSettingsOpen(false)}>

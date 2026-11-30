@@ -8,6 +8,7 @@ import { navigate } from '../app/router';
 import { IconButton } from '../components/controls';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
+import { LibraryStatsSheet } from './LibraryStatsSheet';
 
 interface Item {
   pattern: Pattern;
@@ -23,6 +24,7 @@ export function LibraryScreen() {
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [reminder, setReminder] = useState<{ days: number | null } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
   const restoreRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -85,6 +87,12 @@ export function LibraryScreen() {
         />
         <h1>X-Stitch</h1>
         <div className="spacer" />
+        <IconButton
+          icon="chart"
+          label="Stats"
+          onClick={() => setStatsOpen(true)}
+          disabled={!items?.length}
+        />
         <IconButton
           icon="download"
           label="Back up library"
@@ -259,6 +267,17 @@ export function LibraryScreen() {
             </button>
           </div>
         </Sheet>
+      )}
+
+      {statsOpen && items && (
+        <LibraryStatsSheet
+          patterns={items.map((it) => ({
+            total: it.total,
+            done: it.progress?.doneCount ?? 0,
+            sessions: it.progress?.sessions ?? [],
+          }))}
+          onClose={() => setStatsOpen(false)}
+        />
       )}
 
       {toast && <div className="toast">{toast}</div>}

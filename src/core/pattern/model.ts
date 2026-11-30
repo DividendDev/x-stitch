@@ -1,4 +1,5 @@
 /** Format-agnostic pattern model. See docs/ARCHITECTURE.md. */
+import type { Session } from '../stats/sessions';
 
 /** Palette index marking a cell with no stitch. */
 export const EMPTY = 0xffff;
@@ -44,6 +45,8 @@ export interface Progress {
   done: Uint8Array;
   doneCount: number;
   parked: ParkMarker[];
+  /** Stitching sessions (see core/stats/sessions). Absent in data saved before stats existed. */
+  sessions?: Session[];
   updatedAt: number;
 }
 
@@ -55,6 +58,7 @@ export function emptyProgress(pattern: Pick<Pattern, 'id' | 'width' | 'height'>)
     done: new Uint8Array(pattern.width * pattern.height),
     doneCount: 0,
     parked: [],
+    sessions: [],
     updatedAt: Date.now(),
   };
 }

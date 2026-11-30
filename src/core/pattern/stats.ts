@@ -33,6 +33,10 @@ export const SKEIN_STRANDS = 6;
  * plus roughly two cell edges of travel on the back: (2√2 + 2) cell widths,
  * with 20% allowance for starting/ending tails.
  */
+export function threadCmPerStitch(fabricCount: number, waste = 0.2): number {
+  return (CM_PER_INCH / fabricCount) * (2 * Math.SQRT2 + 2) * (1 + waste);
+}
+
 export function skeinsNeeded(
   stitches: number,
   fabricCount: number,
@@ -40,10 +44,13 @@ export function skeinsNeeded(
   waste = 0.2,
 ): number {
   if (stitches <= 0) return 0;
-  const cellCm = CM_PER_INCH / fabricCount;
-  const perStitchCm = cellCm * (2 * Math.SQRT2 + 2) * (1 + waste);
   const usableCm = SKEIN_LENGTH_CM * Math.floor(SKEIN_STRANDS / strands);
-  return (stitches * perStitchCm) / usableCm;
+  return (stitches * threadCmPerStitch(fabricCount, waste)) / usableCm;
+}
+
+/** Length of stitching thread (already divided into `strands`) for `stitches` crosses, in metres. */
+export function threadMetres(stitches: number, fabricCount: number): number {
+  return stitches > 0 ? (stitches * threadCmPerStitch(fabricCount)) / 100 : 0;
 }
 
 /** Whole skeins to buy (at least 1 when any stitches). */

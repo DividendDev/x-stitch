@@ -77,6 +77,12 @@ without a Pencil); then one finger marks and two fingers pan/zoom.
 A stroke that starts on a stitched cell unmarks along its path; one that starts on
 an unstitched cell marks. With a focus colour set, only that colour is marked.
 
+Stats: tap the percentage in the tracker for that pattern (stitches done and
+remaining, colours to do, thread length and skeins, pace, time stitched, time to
+finish, last 14 days), or the chart button in the library for totals across all
+patterns. Time counts stitching sessions: marks less than 5 minutes apart join one
+session, so idle time with the app open is not counted.
+
 PDF export (tracker printer button, or library card menu → PDF): cover with
 preview and page map, key with DMC codes, names, stitch counts and skeins
 (2 strands, 8 m skeins, 20 % allowance), then A4 chart pages, 60 × 84 stitches
